@@ -1,11 +1,14 @@
 import '../utils/cedula.dart';
 
-/// Representa un atleta inscrito y los montos abonados de su inscripción.
+/// Representa un atleta inscrito y lo que le corresponde pagar por cada medio.
 ///
-/// El pago ya no está limitado a un 50/50: cada atleta puede cubrir el total
-/// con cualquier combinación de divisa y transferencia/pago móvil.
+/// Cada tramo es independiente:
+/// - [montoDivisa]: monto asignado a pagar en divisa.
+/// - [montoBs]: monto asignado a pagar en bolívares (transferencia/pago móvil).
+/// - [pagoDivisa] y [pagoBs]: si el atleta ya cubrió ese tramo.
+///
+/// Un monto en cero significa que ese tramo no aplica y se considera cubierto.
 class Atleta {
-  static const double montoTotalInscripcionPorDefecto = 10.0;
   static const Object _sinCambio = Object();
 
   final String id;
@@ -14,8 +17,9 @@ class Atleta {
   final String apellido;
   final String cedula;
   final double montoDivisa;
-  final double montoTransferencia;
-  final double montoTotalInscripcion;
+  final double montoBs;
+  final bool pagoDivisa;
+  final bool pagoBs;
   final String? notaDivisa;
   final String? referenciaBs;
 
@@ -26,8 +30,9 @@ class Atleta {
     required this.apellido,
     required this.cedula,
     this.montoDivisa = 0.0,
-    this.montoTransferencia = 0.0,
-    this.montoTotalInscripcion = montoTotalInscripcionPorDefecto,
+    this.montoBs = 0.0,
+    this.pagoDivisa = false,
+    this.pagoBs = false,
     this.notaDivisa,
     this.referenciaBs,
   });
@@ -35,35 +40,25 @@ class Atleta {
   /// Cédula con puntos cada tres dígitos, incluso si se guardó sin formatear.
   String get cedulaFormateada => formatearCedula(cedula);
 
-  /// Compatibilidad con código que aún consulta si hay pago por un método.
-  bool get pagoDivisa => montoDivisa > 0;
-  bool get pagoBs => montoTransferencia > 0;
+  bool get divisaCubierta => montoDivisa <= 0 || pagoDivisa;
 
-  double get totalPagado => montoDivisa + montoTransferencia;
+  bool get bsCubierto => montoBs <= 0 || pagoBs;
 
-  double get saldoPendiente {
-    final saldo = montoTotalInscripcion - totalPagado;
-    return saldo > 0 ? saldo : 0.0;
-  }
+  double get totalAsignado => montoDivisa + montoBs;
 
-  double get progresoPago {
-    if (montoTotalInscripcion <= 0) return 0.0;
-    return (totalPagado / montoTotalInscripcion).clamp(0.0, 1.0).toDouble();
-  }
-
-  /// Estado calculado dinámicamente a partir de los montos abonados:
-  /// - "solvente" si `montoDivisa + montoTransferencia` cubre el total
-  ///   de inscripción (que debe ser mayor que cero).
-  /// - "parcial" si hay abonos pero aún no cubren el total.
-  /// - "pendiente" si no hay abonos.
+  /// Estado según lo pagado en cada tramo asignado:
+  /// - "solvente": cubrió divisa y bolívares (los montos en cero cuentan como
+  ///   cubiertos).
+  /// - "parcial": pagó uno de los dos tramos y aún debe el otro.
+  /// - "pendiente": no ha pagado ninguno de los montos asignados.
   String get estadoPago {
-    final pagado = totalPagado;
+    if (divisaCubierta && bsCubierto) return 'solvente';
 
-    if (pagado <= 0) return 'pendiente';
-    if (montoTotalInscripcion > 0 && pagado >= montoTotalInscripcion) {
-      return 'solvente';
-    }
-    return 'parcial';
+    final pagoDivisaReal = montoDivisa > 0 && pagoDivisa;
+    final pagoBsReal = montoBs > 0 && pagoBs;
+    if (pagoDivisaReal || pagoBsReal) return 'parcial';
+
+    return 'pendiente';
   }
 
   Atleta copyWith({
@@ -73,8 +68,9 @@ class Atleta {
     String? apellido,
     String? cedula,
     double? montoDivisa,
-    double? montoTransferencia,
-    double? montoTotalInscripcion,
+    double? montoBs,
+    bool? pagoDivisa,
+    bool? pagoBs,
     Object? notaDivisa = _sinCambio,
     Object? referenciaBs = _sinCambio,
   }) {
@@ -85,9 +81,9 @@ class Atleta {
       apellido: apellido ?? this.apellido,
       cedula: cedula ?? this.cedula,
       montoDivisa: montoDivisa ?? this.montoDivisa,
-      montoTransferencia: montoTransferencia ?? this.montoTransferencia,
-      montoTotalInscripcion:
-          montoTotalInscripcion ?? this.montoTotalInscripcion,
+      montoBs: montoBs ?? this.montoBs,
+      pagoDivisa: pagoDivisa ?? this.pagoDivisa,
+      pagoBs: pagoBs ?? this.pagoBs,
       notaDivisa: identical(notaDivisa, _sinCambio)
           ? this.notaDivisa
           : notaDivisa as String?,
@@ -98,31 +94,46 @@ class Atleta {
   }
 
   factory Atleta.fromJson(Map<String, dynamic> json) {
-    final total = _leerDouble(json['montoTotalInscripcion']) ??
-        montoTotalInscripcionPorDefecto;
+    final nombre = json['nombre'] as String? ?? '';
+    final apellido = json['apellido'] as String? ?? '';
+    final cedula = json['cedula'] as String? ?? '';
 
-    var divisa = _leerDouble(json['montoDivisa']);
-    var transferencia = _leerDouble(json['montoTransferencia']);
+    // Los respaldos anteriores guardaban un total y los montos ya abonados.
+    // En ese esquema no existía un monto asignado por tramo, así que se
+    // reconstruye: lo abonado en divisa se conserva como tramo cubierto y el
+    // resto del total queda como deuda en bolívares.
+    final tieneEsquemaAnterior = json.containsKey('montoTotalInscripcion');
+    if (tieneEsquemaAnterior) {
+      final total = _leerDouble(json['montoTotalInscripcion']) ?? 0.0;
+      final pagadoDivisa = _leerDouble(json['montoDivisa']) ?? 0.0;
+      final pagadoBs = _leerDouble(json['montoTransferencia']) ?? 0.0;
+      final restanteBs = total - pagadoDivisa;
 
-    // Migración de registros guardados con los antiguos booleanos 50/50.
-    final divisaLegacy = json['pagoDivisa'] as bool?;
-    final transferenciaLegacy = json['pagoBs'] as bool?;
-    if (divisa == null && divisaLegacy != null) {
-      divisa = divisaLegacy ? total / 2 : 0.0;
-    }
-    if (transferencia == null && transferenciaLegacy != null) {
-      transferencia = transferenciaLegacy ? total / 2 : 0.0;
+      return Atleta(
+        id: json['id'] as String,
+        grupoId: json['grupoId'] as String,
+        nombre: nombre,
+        apellido: apellido,
+        cedula: cedula,
+        montoDivisa: pagadoDivisa,
+        montoBs: restanteBs > 0 ? restanteBs : pagadoBs,
+        pagoDivisa: pagadoDivisa > 0,
+        pagoBs: pagadoBs > 0 || restanteBs <= 0,
+        notaDivisa: json['notaDivisa'] as String?,
+        referenciaBs: json['referenciaBs'] as String?,
+      );
     }
 
     return Atleta(
       id: json['id'] as String,
       grupoId: json['grupoId'] as String,
-      nombre: json['nombre'] as String,
-      apellido: json['apellido'] as String,
-      cedula: json['cedula'] as String,
-      montoDivisa: divisa ?? 0.0,
-      montoTransferencia: transferencia ?? 0.0,
-      montoTotalInscripcion: total,
+      nombre: nombre,
+      apellido: apellido,
+      cedula: cedula,
+      montoDivisa: _leerDouble(json['montoDivisa']) ?? 0.0,
+      montoBs: _leerDouble(json['montoBs']) ?? 0.0,
+      pagoDivisa: json['pagoDivisa'] as bool? ?? false,
+      pagoBs: json['pagoBs'] as bool? ?? false,
       notaDivisa: json['notaDivisa'] as String?,
       referenciaBs: json['referenciaBs'] as String?,
     );
@@ -136,8 +147,9 @@ class Atleta {
       'apellido': apellido,
       'cedula': cedula,
       'montoDivisa': montoDivisa,
-      'montoTransferencia': montoTransferencia,
-      'montoTotalInscripcion': montoTotalInscripcion,
+      'montoBs': montoBs,
+      'pagoDivisa': pagoDivisa,
+      'pagoBs': pagoBs,
       'notaDivisa': notaDivisa,
       'referenciaBs': referenciaBs,
     };

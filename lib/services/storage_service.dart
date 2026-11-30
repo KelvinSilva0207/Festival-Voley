@@ -15,8 +15,6 @@ class StorageService {
 
   static const String _gruposKey = 'festival_voley_grupos';
   static const String _atletasKey = 'festival_voley_atletas';
-  static const String _montoTotalKey =
-      'festival_voley_monto_total_inscripcion';
   static const int _versionRespaldo = 1;
 
   static const List<Grupo> _gruposPorDefecto = [
@@ -46,39 +44,6 @@ class StorageService {
     if (_prefs.getString(_atletasKey) == null) {
       await _guardarAtletas(const <Atleta>[]);
     }
-    if (_prefs.get(_montoTotalKey) == null) {
-      await _prefs.setDouble(
-        _montoTotalKey,
-        Atleta.montoTotalInscripcionPorDefecto,
-      );
-    }
-  }
-
-  /// Monto de inscripción sugerido para atletas nuevos, configurable por el
-  /// usuario. Cada atleta puede sobrescribirlo al guardar su ficha.
-  Future<double> montoTotalPorDefecto() async {
-    final valor = _prefs.get(_montoTotalKey);
-    if (valor is num && valor.isFinite && valor > 0) {
-      return valor.toDouble();
-    }
-    if (valor is String) {
-      final parseado = double.tryParse(valor.replaceAll(',', '.'));
-      if (parseado != null && parseado.isFinite && parseado > 0) {
-        return parseado;
-      }
-    }
-    return Atleta.montoTotalInscripcionPorDefecto;
-  }
-
-  Future<void> establecerMontoTotalPorDefecto(double monto) async {
-    if (!monto.isFinite || monto <= 0) {
-      throw ArgumentError.value(
-        monto,
-        'monto',
-        'El monto de inscripción debe ser mayor que cero.',
-      );
-    }
-    await _prefs.setDouble(_montoTotalKey, monto);
   }
 
   // ---------------------------------------------------------------------------
@@ -220,57 +185,50 @@ class StorageService {
     await _guardarAtletas(atletasRestantes);
   }
 
-  /// Actualización rápida de los montos pagados.
-  /// Los campos omitidos conservan su valor anterior.
+  /// Cambia los montos asignados a cada tramo. Los campos omitidos conservan
+  /// su valor anterior.
   Future<void> actualizarMontos(
     String atletaId, {
     double? montoDivisa,
-    double? montoTransferencia,
+    double? montoBs,
   }) async {
     _validarMonto(montoDivisa, 'montoDivisa');
-    _validarMonto(montoTransferencia, 'montoTransferencia');
+    _validarMonto(montoBs, 'montoBs');
 
-    final atletas = _leerAtletas();
-    final index = atletas.indexWhere((a) => a.id == atletaId);
-    if (index == -1) {
-      throw StateError('No existe un atleta con id "$atletaId".');
-    }
-
-    atletas[index] = atletas[index].copyWith(
-      montoDivisa: montoDivisa,
-      montoTransferencia: montoTransferencia,
-    );
-
-    await _guardarAtletas(atletas);
-  }
-
-  /// Compatibilidad con la antigua API de booleanos: marca un método como
-  /// pagado abonando la mitad del total del atleta.
-  Future<void> actualizarPagos(
-    String atletaId, {
-    bool? pagoDivisa,
-    bool? pagoBs,
-  }) async {
-    final atletas = _leerAtletas();
-    final index = atletas.indexWhere((a) => a.id == atletaId);
-    if (index == -1) {
-      throw StateError('No existe un atleta con id "$atletaId".');
-    }
-    final mitad = atletas[index].montoTotalInscripcion / 2;
-
-    return actualizarMontos(
+    await _actualizarAtleta(
       atletaId,
-      montoDivisa: pagoDivisa == null ? null : (pagoDivisa ? mitad : 0.0),
-      montoTransferencia: pagoBs == null ? null : (pagoBs ? mitad : 0.0),
+      (atleta) => atleta.copyWith(
+        montoDivisa: montoDivisa,
+        montoBs: montoBs,
+      ),
     );
   }
 
-  Future<void> actualizarPagoDivisa(String atletaId, bool pagado) {
-    return actualizarPagos(atletaId, pagoDivisa: pagado);
+  Future<void> actualizarPagoDivisa(String atletaId, bool pagado) async {
+    await _actualizarAtleta(
+      atletaId,
+      (atleta) => atleta.copyWith(pagoDivisa: pagado),
+    );
   }
 
-  Future<void> actualizarPagoBs(String atletaId, bool pagado) {
-    return actualizarPagos(atletaId, pagoBs: pagado);
+  Future<void> actualizarPagoBs(String atletaId, bool pagado) async {
+    await _actualizarAtleta(
+      atletaId,
+      (atleta) => atleta.copyWith(pagoBs: pagado),
+    );
+  }
+
+  Future<void> _actualizarAtleta(
+    String atletaId,
+    Atleta Function(Atleta actual) cambio,
+  ) async {
+    final atletas = _leerAtletas();
+    final index = atletas.indexWhere((a) => a.id == atletaId);
+    if (index == -1) {
+      throw StateError('No existe un atleta con id "$atletaId".');
+    }
+    atletas[index] = cambio(atletas[index]);
+    await _guardarAtletas(atletas);
   }
 
   // ---------------------------------------------------------------------------

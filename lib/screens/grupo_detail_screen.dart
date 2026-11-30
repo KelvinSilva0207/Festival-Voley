@@ -102,7 +102,7 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.tune),
-            tooltip: 'Editar monto de inscripción del grupo',
+            tooltip: 'Editar cuota sugerida del grupo',
             onPressed: _configurarMontoTotal,
           ),
           IconButton(
@@ -121,111 +121,105 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
         child: _cargando
             ? const Center(child: CircularProgressIndicator())
             : _error != null
-                ? _construirError(theme)
-                : Column(
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                        child: Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF12352A),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.local_offer,
-                                color: Color(0xFFD4AF37),
-                                size: 22,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  'Inscripción: Bs ${formatearMonto(_montoInscripcionGrupo)}',
-                                  style: const TextStyle(
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                              TextButton.icon(
-                                onPressed: _configurarMontoTotal,
-                                icon: const Icon(Icons.edit, size: 18),
-                                label: const Text('Editar'),
-                              ),
-                            ],
-                          ),
-                        ),
+            ? _construirError(theme)
+            : Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
                       ),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                        child: Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            _construirChip(_todos, 'Todos', const Color(0xFF2ECC71)),
-                            _construirChip(
-                              _solvente,
-                              'Solventes',
-                              const Color(0xFF2ECC71),
-                            ),
-                            _construirChip(
-                              _parcial,
-                              'Parciales',
-                              const Color(0xFFFFB300),
-                            ),
-                            _construirChip(
-                              _pendiente,
-                              'Pendientes',
-                              const Color(0xFFE57373),
-                            ),
-                          ],
-                        ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF12352A),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      Expanded(
-                        child: _atletasFiltrados.isEmpty
-                            ? Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(24),
-                                  child: Text(
-                                    'No hay atletas con este filtro.',
-                                    style: theme.textTheme.bodyLarge,
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                              )
-                            : ListView.builder(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  8,
-                                  16,
-                                  100,
-                                ),
-                                itemCount: _atletasFiltrados.length,
-                                itemBuilder: (context, index) {
-                                  final atleta = _atletasFiltrados[index];
-                                  return _AtletaCard(
-                                    atleta: atleta,
-                                    onEditar: () =>
-                                        _abrirFormulario(atleta: atleta),
-                                    onCambiarMonto:
-                                        ({montoDivisa, montoTransferencia}) =>
-                                            _cambiarMonto(
-                                      atleta,
-                                      montoDivisa: montoDivisa,
-                                      montoTransferencia: montoTransferencia,
-                                    ),
-                                  );
-                                },
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.local_offer,
+                            color: Color(0xFFD4AF37),
+                            size: 22,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Cuota sugerida en Bs '
+                              '${formatearMonto(_montoInscripcionGrupo)}',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
                               ),
+                            ),
+                          ),
+                          TextButton.icon(
+                            onPressed: _configurarMontoTotal,
+                            icon: const Icon(Icons.edit, size: 18),
+                            label: const Text('Editar'),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        _construirChip(_todos, 'Todos', const Color(0xFF2ECC71)),
+                        _construirChip(
+                          _solvente,
+                          'Solventes',
+                          const Color(0xFF2ECC71),
+                        ),
+                        _construirChip(
+                          _parcial,
+                          'Parciales',
+                          const Color(0xFFFFB300),
+                        ),
+                        _construirChip(
+                          _pendiente,
+                          'Pendientes',
+                          const Color(0xFFE57373),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: _atletasFiltrados.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text(
+                                'No hay atletas con este filtro.',
+                                style: theme.textTheme.bodyLarge,
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                            itemCount: _atletasFiltrados.length,
+                            itemBuilder: (context, index) {
+                              final atleta = _atletasFiltrados[index];
+                              return _AtletaCard(
+                                atleta: atleta,
+                                onEditar: () => _abrirFormulario(atleta: atleta),
+                                onCambiarPagoDivisa: (pagado) => _cambiarPago(
+                                  atleta,
+                                  pagoDivisa: pagado,
+                                ),
+                                onCambiarPagoBs: (pagado) =>
+                                    _cambiarPago(atleta, pagoBs: pagado),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -303,33 +297,32 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
     }
   }
 
-  Future<void> _cambiarMonto(
+  Future<void> _cambiarPago(
     Atleta atleta, {
-    double? montoDivisa,
-    double? montoTransferencia,
-  }) {
-    return _ejecutar(
-      () => _storage!.actualizarMontos(
-        atleta.id,
-        montoDivisa: montoDivisa,
-        montoTransferencia: montoTransferencia,
-      ),
-    );
+    bool? pagoDivisa,
+    bool? pagoBs,
+  }) async {
+    await _ejecutar(() async {
+      if (pagoDivisa != null) {
+        await _storage!.actualizarPagoDivisa(atleta.id, pagoDivisa);
+      }
+      if (pagoBs != null) {
+        await _storage!.actualizarPagoBs(atleta.id, pagoBs);
+      }
+    });
   }
 
   Future<void> _configurarMontoTotal() async {
     if (!mounted) return;
     final monto = await _pedirMonto(
       context,
-      titulo: 'Monto de inscripción del grupo',
+      titulo: 'Cuota sugerida en bolívares',
       valorInicial: _montoInscripcionGrupo,
-      obligatorio: true,
-      soloPositivo: true,
     );
     if (monto == null || !mounted) return;
     await _ejecutar(
       () => _storage!.actualizarMontoInscripcionGrupo(widget.grupoId, monto),
-      mensaje: 'Monto del grupo actualizado',
+      mensaje: 'Cuota del grupo actualizada',
     );
   }
 
@@ -346,8 +339,6 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
 
   Future<void> _abrirFormulario({Atleta? atleta}) async {
     final id = atleta?.id ?? _nuevoIdAtleta();
-    final montoTotalInicial =
-        atleta?.montoTotalInscripcion ?? _montoInscripcionGrupo;
     if (!mounted) return;
     final resultado = await showModalBottomSheet<Atleta>(
       context: context,
@@ -362,7 +353,7 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
         atleta: atleta,
         grupos: _grupos,
         grupoIdInicial: atleta?.grupoId ?? widget.grupoId,
-        montoTotalInicial: montoTotalInicial,
+        montoBsInicial: atleta?.montoBs ?? _montoInscripcionGrupo,
       ),
     );
     if (resultado == null) return;
@@ -392,11 +383,8 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
           'Estado: ${_estadoParaExportar(atleta)}',
         );
         buffer.writeln(
-          '   Divisa: Bs ${formatearMonto(atleta.montoDivisa)} | '
-          'Transferencia/Pago Móvil: Bs '
-          '${formatearMonto(atleta.montoTransferencia)} | '
-          'Pagado: Bs ${formatearMonto(atleta.totalPagado)} / '
-          'Total: Bs ${formatearMonto(atleta.montoTotalInscripcion)}',
+          '   Divisa: ${_tramoParaExportar(atleta.montoDivisa, atleta.pagoDivisa)} | '
+          'Bolívares: ${_tramoParaExportar(atleta.montoBs, atleta.pagoBs)}',
         );
       }
     }
@@ -414,10 +402,16 @@ String _estadoParaExportar(Atleta atleta) {
     case 'solvente':
       return 'Solvente';
     case 'parcial':
-      return 'Parcial (faltan Bs ${formatearMonto(atleta.saldoPendiente)})';
+      return 'Parcial';
     default:
-      return 'Sin pagar';
+      return 'Pendiente';
   }
+}
+
+String _tramoParaExportar(double monto, bool pagado) {
+  if (monto <= 0) return 'sin asignar';
+  final estado = pagado ? 'pagado' : 'pendiente';
+  return 'Bs ${formatearMonto(monto)} ($estado)';
 }
 
 Color _colorEstado(String estado) {
@@ -455,15 +449,9 @@ String? _validarCedula(String? valor) {
   return null;
 }
 
-String? _validarMontoCampo(
-  String? valor, {
-  bool obligatorio = false,
-  bool soloPositivo = false,
-}) {
+String? _validarMontoCampo(String? valor, {bool soloPositivo = false}) {
   final texto = valor?.trim() ?? '';
-  if (texto.isEmpty) {
-    return obligatorio ? 'Ingresa un monto' : null;
-  }
+  if (texto.isEmpty) return null;
   final monto = parsearMonto(texto);
   if (monto == null || !monto.isFinite) return 'Monto inválido';
   if (monto < 0) return 'No puede ser negativo';
@@ -473,31 +461,14 @@ String? _validarMontoCampo(
 
 double _montoOZero(String? valor) => parsearMonto(valor ?? '') ?? 0.0;
 
-String _textoResumenPago(double pagado, double saldo) {
-  if (pagado <= 0) return 'Aún no hay abonos';
-  if (saldo > 0) return 'Faltan Bs ${formatearMonto(saldo)}';
-  return 'Inscripción cubierta';
-}
-
 Future<double?> _pedirMonto(
   BuildContext context, {
   required String titulo,
   required double valorInicial,
-  bool obligatorio = false,
-  bool soloPositivo = false,
-  double? montoTotal,
-  double? otroMonto,
 }) {
   return showDialog<double>(
     context: context,
-    builder: (_) => _MontoDialog(
-      titulo: titulo,
-      valorInicial: valorInicial,
-      obligatorio: obligatorio,
-      soloPositivo: soloPositivo,
-      montoTotal: montoTotal,
-      otroMonto: otroMonto,
-    ),
+    builder: (_) => _MontoDialog(titulo: titulo, valorInicial: valorInicial),
   );
 }
 
@@ -505,13 +476,14 @@ class _AtletaCard extends StatelessWidget {
   const _AtletaCard({
     required this.atleta,
     required this.onEditar,
-    required this.onCambiarMonto,
+    required this.onCambiarPagoDivisa,
+    required this.onCambiarPagoBs,
   });
 
   final Atleta atleta;
   final VoidCallback onEditar;
-  final void Function({double? montoDivisa, double? montoTransferencia})
-  onCambiarMonto;
+  final ValueChanged<bool> onCambiarPagoDivisa;
+  final ValueChanged<bool> onCambiarPagoBs;
 
   @override
   Widget build(BuildContext context) {
@@ -573,116 +545,79 @@ class _AtletaCard extends StatelessWidget {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Bs ${formatearMonto(atleta.totalPagado)} / '
-                        'Bs ${formatearMonto(atleta.montoTotalInscripcion)}',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        '${(atleta.progresoPago * 100).round()}%',
-                        style: const TextStyle(
-                          color: Color(0xFF2ECC71),
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  LinearProgressIndicator(
-                    value: atleta.progresoPago,
-                    minHeight: 8,
-                  ),
-                  if (atleta.saldoPendiente > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        'Faltan Bs ${formatearMonto(atleta.saldoPendiente)}',
-                        style: const TextStyle(
-                          color: Color(0xFFFFB300),
-                          fontSize: 15,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const Divider(height: 12),
-            _construirFilaPago(
-              context,
+            const Divider(height: 20),
+            _FilaPago(
               titulo: 'Divisa',
               monto: atleta.montoDivisa,
-              detalle: atleta.notaDivisa,
-              onEditarMonto: () async {
-                final monto = await _pedirMonto(
-                  context,
-                  titulo: 'Monto en divisa',
-                  valorInicial: atleta.montoDivisa,
-                  montoTotal: atleta.montoTotalInscripcion,
-                  otroMonto: atleta.montoTransferencia,
-                );
-                if (monto != null) onCambiarMonto(montoDivisa: monto);
-              },
+              pagado: atleta.pagoDivisa,
+              nota: atleta.notaDivisa,
+              onCambiarPago: onCambiarPagoDivisa,
             ),
-            _construirFilaPago(
-              context,
-              titulo: 'Pago Móvil / Transf.',
-              monto: atleta.montoTransferencia,
-              detalle: atleta.referenciaBs,
-              onEditarMonto: () async {
-                final monto = await _pedirMonto(
-                  context,
-                  titulo: 'Monto por transferencia / pago móvil',
-                  valorInicial: atleta.montoTransferencia,
-                  montoTotal: atleta.montoTotalInscripcion,
-                  otroMonto: atleta.montoDivisa,
-                );
-                if (monto != null) {
-                  onCambiarMonto(montoTransferencia: monto);
-                }
-              },
+            _FilaPago(
+              titulo: 'Bolívares (Transf. / Pago Móvil)',
+              monto: atleta.montoBs,
+              pagado: atleta.pagoBs,
+              nota: atleta.referenciaBs,
+              onCambiarPago: onCambiarPagoBs,
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _construirFilaPago(
-    BuildContext context, {
-    required String titulo,
-    required double monto,
-    String? detalle,
-    required VoidCallback onEditarMonto,
-  }) {
-    final detalleLimpio = detalle?.trim() ?? '';
-    final subtitulo = detalleLimpio.isEmpty
-        ? 'Bs ${formatearMonto(monto)}'
-        : 'Bs ${formatearMonto(monto)} • $detalleLimpio';
+class _FilaPago extends StatelessWidget {
+  const _FilaPago({
+    required this.titulo,
+    required this.monto,
+    required this.pagado,
+    required this.onCambiarPago,
+    this.nota,
+  });
 
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      title: Text(
-        titulo,
-        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-      ),
-      subtitle: Text(subtitulo, style: const TextStyle(fontSize: 15)),
-      trailing: TextButton.icon(
-        onPressed: onEditarMonto,
-        icon: const Icon(Icons.edit, size: 18),
-        label: const Text('Monto'),
+  final String titulo;
+  final double monto;
+  final bool pagado;
+  final ValueChanged<bool> onCambiarPago;
+  final String? nota;
+
+  @override
+  Widget build(BuildContext context) {
+    final notaTexto = nota?.trim() ?? '';
+    final sinMonto = monto <= 0;
+    final detalles = <String>[
+      sinMonto ? 'Sin monto asignado' : 'Bs ${formatearMonto(monto)}',
+      if (notaTexto.isNotEmpty) notaTexto,
+    ];
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  titulo,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  detalles.join(' • '),
+                  style: const TextStyle(fontSize: 15),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            value: sinMonto ? true : pagado,
+            onChanged: sinMonto ? null : onCambiarPago,
+          ),
+        ],
       ),
     );
   }
@@ -693,14 +628,14 @@ class _AtletaSheet extends StatefulWidget {
     required this.id,
     required this.grupos,
     required this.grupoIdInicial,
-    required this.montoTotalInicial,
+    required this.montoBsInicial,
     this.atleta,
   });
 
   final String id;
   final List<Grupo> grupos;
   final String grupoIdInicial;
-  final double montoTotalInicial;
+  final double montoBsInicial;
   final Atleta? atleta;
 
   @override
@@ -712,11 +647,12 @@ class _AtletaSheetState extends State<_AtletaSheet> {
   late final TextEditingController _nombre;
   late final TextEditingController _apellido;
   late final TextEditingController _cedula;
-  late final TextEditingController _montoTotal;
   late final TextEditingController _montoDivisa;
-  late final TextEditingController _montoTransferencia;
+  late final TextEditingController _montoBs;
   late final TextEditingController _notaDivisa;
   late final TextEditingController _referenciaBs;
+  late bool _pagoDivisa;
+  late bool _pagoBs;
   late String _grupoId;
 
   @override
@@ -728,19 +664,16 @@ class _AtletaSheetState extends State<_AtletaSheet> {
     _cedula = TextEditingController(
       text: atleta == null ? '' : formatearCedula(atleta.cedula),
     );
-    _montoTotal = TextEditingController(
-      text: formatearMonto(
-        atleta?.montoTotalInscripcion ?? widget.montoTotalInicial,
-      ),
-    );
     _montoDivisa = TextEditingController(
       text: _textoMontoInicial(atleta?.montoDivisa ?? 0.0),
     );
-    _montoTransferencia = TextEditingController(
-      text: _textoMontoInicial(atleta?.montoTransferencia ?? 0.0),
+    _montoBs = TextEditingController(
+      text: _textoMontoInicial(atleta?.montoBs ?? widget.montoBsInicial),
     );
     _notaDivisa = TextEditingController(text: atleta?.notaDivisa ?? '');
     _referenciaBs = TextEditingController(text: atleta?.referenciaBs ?? '');
+    _pagoDivisa = atleta?.pagoDivisa ?? false;
+    _pagoBs = atleta?.pagoBs ?? false;
     _grupoId = atleta?.grupoId ?? widget.grupoIdInicial;
   }
 
@@ -749,9 +682,8 @@ class _AtletaSheetState extends State<_AtletaSheet> {
     _nombre.dispose();
     _apellido.dispose();
     _cedula.dispose();
-    _montoTotal.dispose();
     _montoDivisa.dispose();
-    _montoTransferencia.dispose();
+    _montoBs.dispose();
     _notaDivisa.dispose();
     _referenciaBs.dispose();
     super.dispose();
@@ -760,13 +692,25 @@ class _AtletaSheetState extends State<_AtletaSheet> {
   String _textoMontoInicial(double monto) =>
       monto == 0 ? '' : formatearMonto(monto);
 
+  double get _divisaAsignada => _montoOZero(_montoDivisa.text);
+
+  double get _bsAsignado => _montoOZero(_montoBs.text);
+
+  String get _estadoActual {
+    final divisaCubierta = _divisaAsignada <= 0 || _pagoDivisa;
+    final bsCubierto = _bsAsignado <= 0 || _pagoBs;
+    if (divisaCubierta && bsCubierto) return 'Solvente';
+    final pagoDivisaReal = _divisaAsignada > 0 && _pagoDivisa;
+    final pagoBsReal = _bsAsignado > 0 && _pagoBs;
+    if (pagoDivisaReal || pagoBsReal) return 'Parcial';
+    return 'Pendiente';
+  }
+
   @override
   Widget build(BuildContext context) {
     final esEdicion = widget.atleta != null;
-    final total = _montoOZero(_montoTotal.text);
-    final pagado =
-        _montoOZero(_montoDivisa.text) + _montoOZero(_montoTransferencia.text);
-    final saldo = (total - pagado) > 0 ? total - pagado : 0.0;
+    final sinMontoDivisa = _divisaAsignada <= 0;
+    final sinMontoBs = _bsAsignado <= 0;
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -802,27 +746,12 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                 keyboardType: TextInputType.number,
                 inputFormatters: [const CedulaFormatter()],
                 validator: _validarCedula,
-                decoration: const InputDecoration(labelText: 'Cédula'),
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _montoTotal,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: const [MontoFormatter()],
-                validator: (valor) => _validarMontoCampo(
-                  valor,
-                  obligatorio: true,
-                  soloPositivo: true,
-                ),
                 decoration: const InputDecoration(
-                  labelText: 'Monto total de inscripción (Bs)',
-                  hintText: '10.00',
+                  labelText: 'Cédula',
+                  hintText: '34.125.789',
                 ),
-                onChanged: (_) => setState(() {}),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 24),
               TextFormField(
                 controller: _montoDivisa,
                 keyboardType: const TextInputType.numberWithOptions(
@@ -831,40 +760,64 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                 inputFormatters: const [MontoFormatter()],
                 validator: (valor) => _validarMontoCampo(valor),
                 decoration: const InputDecoration(
-                  labelText: 'Monto pagado en divisa (Bs)',
+                  labelText: 'Monto a pagar en Divisa (\$)',
                   hintText: '0.00',
                 ),
                 onChanged: (_) => setState(() {}),
               ),
-              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Divisa pagada'),
+                subtitle: Text(
+                  sinMontoDivisa
+                      ? 'Sin monto asignado: cuenta como cubierta'
+                      : 'Marca cuando el atleta ya pagó este tramo',
+                ),
+                value: sinMontoDivisa ? true : _pagoDivisa,
+                onChanged: sinMontoDivisa
+                    ? null
+                    : (valor) => setState(() => _pagoDivisa = valor),
+              ),
               TextFormField(
                 controller: _notaDivisa,
                 decoration: const InputDecoration(
-                  labelText: 'Nota Divisa (opcional)',
+                  labelText: 'Nota o referencia de la divisa (opcional)',
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 20),
               TextFormField(
-                controller: _montoTransferencia,
+                controller: _montoBs,
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
                 ),
                 inputFormatters: const [MontoFormatter()],
                 validator: (valor) => _validarMontoCampo(valor),
                 decoration: const InputDecoration(
-                  labelText: 'Monto pagado por transferencia / pago móvil (Bs)',
+                  labelText: 'Monto a pagar en Bolívares (Bs)',
                   hintText: '0.00',
                 ),
                 onChanged: (_) => setState(() {}),
               ),
-              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Bolívares pagados'),
+                subtitle: Text(
+                  sinMontoBs
+                      ? 'Sin monto asignado: cuenta como cubierto'
+                      : 'Incluye transferencia y pago móvil',
+                ),
+                value: sinMontoBs ? true : _pagoBs,
+                onChanged: sinMontoBs
+                    ? null
+                    : (valor) => setState(() => _pagoBs = valor),
+              ),
               TextFormField(
                 controller: _referenciaBs,
                 decoration: const InputDecoration(
-                  labelText: 'Referencia / últimos dígitos (opcional)',
+                  labelText: 'Referencia o últimos dígitos (opcional)',
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -872,9 +825,9 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  'Pagado: Bs ${formatearMonto(pagado)} de '
-                  'Bs ${formatearMonto(total)}\n'
-                  '${_textoResumenPago(pagado, saldo)}',
+                  'Divisa: Bs ${formatearMonto(_divisaAsignada)} | '
+                  'Bolívares: Bs ${formatearMonto(_bsAsignado)}\n'
+                  'Estado: $_estadoActual',
                   style: const TextStyle(fontSize: 16),
                 ),
               ),
@@ -924,6 +877,8 @@ class _AtletaSheetState extends State<_AtletaSheet> {
 
     final nota = _notaDivisa.text.trim();
     final referencia = _referenciaBs.text.trim();
+    final montoDivisa = _divisaAsignada;
+    final montoBs = _bsAsignado;
 
     Navigator.of(context).pop(
       Atleta(
@@ -932,9 +887,10 @@ class _AtletaSheetState extends State<_AtletaSheet> {
         nombre: _nombre.text.trim(),
         apellido: _apellido.text.trim(),
         cedula: _cedula.text.trim(),
-        montoDivisa: _montoOZero(_montoDivisa.text),
-        montoTransferencia: _montoOZero(_montoTransferencia.text),
-        montoTotalInscripcion: _montoOZero(_montoTotal.text),
+        montoDivisa: montoDivisa,
+        montoBs: montoBs,
+        pagoDivisa: montoDivisa > 0 && _pagoDivisa,
+        pagoBs: montoBs > 0 && _pagoBs,
         notaDivisa: nota.isEmpty ? null : nota,
         referenciaBs: referencia.isEmpty ? null : referencia,
       ),
@@ -943,21 +899,10 @@ class _AtletaSheetState extends State<_AtletaSheet> {
 }
 
 class _MontoDialog extends StatefulWidget {
-  const _MontoDialog({
-    required this.titulo,
-    required this.valorInicial,
-    required this.obligatorio,
-    required this.soloPositivo,
-    this.montoTotal,
-    this.otroMonto,
-  });
+  const _MontoDialog({required this.titulo, required this.valorInicial});
 
   final String titulo;
   final double valorInicial;
-  final bool obligatorio;
-  final bool soloPositivo;
-  final double? montoTotal;
-  final double? otroMonto;
 
   @override
   State<_MontoDialog> createState() => _MontoDialogState();
@@ -990,10 +935,6 @@ class _MontoDialogState extends State<_MontoDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final total = widget.montoTotal ?? 0.0;
-    final acumulado = _montoOZero(_controller.text) + (widget.otroMonto ?? 0.0);
-    final saldo = (total - acumulado) > 0 ? total - acumulado : 0.0;
-
     return AlertDialog(
       title: Text(widget.titulo),
       content: Form(
@@ -1005,36 +946,18 @@ class _MontoDialogState extends State<_MontoDialog> {
             TextFormField(
               controller: _controller,
               autofocus: true,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: const [MontoFormatter()],
-              validator: (valor) => _validarMontoCampo(
-                valor,
-                obligatorio: widget.obligatorio,
-                soloPositivo: widget.soloPositivo,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
               ),
+              inputFormatters: const [MontoFormatter()],
+              validator: (valor) =>
+                  _validarMontoCampo(valor, soloPositivo: true),
               decoration: const InputDecoration(
                 labelText: 'Monto (Bs)',
                 hintText: '0.00',
               ),
-              onChanged: widget.montoTotal == null ? null : (_) => setState(() {}),
               onFieldSubmitted: (_) => _confirmar(),
             ),
-            if (widget.montoTotal != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF12352A),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  'Acumulado: Bs ${formatearMonto(acumulado)} de '
-                  'Bs ${formatearMonto(total)}\n'
-                  '${_textoResumenPago(acumulado, saldo)}',
-                  style: const TextStyle(fontSize: 16),
-                ),
-              ),
-            ],
           ],
         ),
       ),

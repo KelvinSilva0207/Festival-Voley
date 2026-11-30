@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/atleta.dart';
 import '../models/grupo.dart';
 import '../services/storage_service.dart';
+import '../services/update_service.dart';
 import '../utils/monto.dart';
 import 'grupo_detail_screen.dart';
 
@@ -49,6 +52,7 @@ class _HomeScreenState extends State<HomeScreen> {
   String _busqueda = '';
   bool _cargando = true;
   String? _error;
+  bool _buscandoActualizacion = false;
 
   @override
   void dispose() {
@@ -154,6 +158,30 @@ class _HomeScreenState extends State<HomeScreen> {
             icon: const Icon(Icons.refresh),
             tooltip: 'Actualizar',
             onPressed: _cargar,
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Más opciones',
+            onSelected: (valor) {
+              if (valor == 'actualizacion') _buscarActualizacion();
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem<String>(
+                value: 'actualizacion',
+                child: Row(
+                  children: [
+                    _buscandoActualizacion
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.system_update),
+                    const SizedBox(width: 12),
+                    const Text('Buscar actualización'),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -353,6 +381,74 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
+  }
+
+  void _mostrarMensaje(String texto) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(texto)));
+  }
+
+  Future<void> _buscarActualizacion() async {
+    if (_buscandoActualizacion) return;
+    setState(() => _buscandoActualizacion = true);
+
+    try {
+      final info = await UpdateService().buscarUltimaVersion();
+      final paquete = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+
+      if (info == null) {
+        _mostrarMensaje('Todavía no hay versiones publicadas en GitHub.');
+        return;
+      }
+
+      if (!UpdateService.esMasNueva(info.version, paquete.version)) {
+        _mostrarMensaje('Ya tienes la última versión (${paquete.version}).');
+        return;
+      }
+
+      final descargar = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Versión ${info.version} disponible'),
+          content: SingleChildScrollView(
+            child: Text(
+              info.notas.trim().isEmpty
+                  ? 'Hay una nueva versión de Festival Voley.'
+                  : info.notas.trim(),
+              style: const TextStyle(fontSize: 16),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Ahora no'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(context).pop(true),
+              icon: const Icon(Icons.download),
+              label: const Text('Descargar APK'),
+            ),
+          ],
+        ),
+      );
+      if (descargar != true) return;
+
+      final abierto = await launchUrl(
+        Uri.parse(info.urlDescarga),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!abierto && mounted) {
+        _mostrarMensaje('No se pudo abrir el navegador.');
+      }
+    } catch (e) {
+      if (mounted) {
+        _mostrarMensaje('No se pudo buscar actualizaciones: $e');
+      }
+    } finally {
+      if (mounted) setState(() => _buscandoActualizacion = false);
+    }
   }
 
   Future<void> _ejecutar(
