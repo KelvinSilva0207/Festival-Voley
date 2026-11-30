@@ -7,7 +7,6 @@ import '../models/atleta.dart';
 import '../models/grupo.dart';
 import '../services/storage_service.dart';
 import '../services/update_service.dart';
-import '../utils/monto.dart';
 import 'grupo_detail_screen.dart';
 
 const String _solvente = 'solvente';
@@ -495,11 +494,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (datos == null || !mounted) return;
     await _ejecutar(
       () => _storage!.crearGrupo(
-        Grupo(
-          id: _nuevoIdGrupo(),
-          nombre: datos.nombre,
-          montoInscripcionDefecto: datos.monto,
-        ),
+        Grupo(id: _nuevoIdGrupo(), nombre: datos.nombre),
       ),
       mensaje: 'Grupo creado',
     );
@@ -508,17 +503,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _editarGrupo(Grupo grupo) async {
     final datos = await _pedirDatosGrupo(grupo: grupo);
     if (datos == null || !mounted) return;
-    if (datos.nombre == grupo.nombre &&
-        datos.monto == grupo.montoInscripcionDefecto) {
-      return;
-    }
+    if (datos.nombre == grupo.nombre) return;
     await _ejecutar(
-      () => _storage!.editarGrupo(
-        grupo.copyWith(
-          nombre: datos.nombre,
-          montoInscripcionDefecto: datos.monto,
-        ),
-      ),
+      () => _storage!.editarGrupo(grupo.copyWith(nombre: datos.nombre)),
       mensaje: 'Grupo actualizado',
     );
   }
@@ -649,10 +636,9 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 class _GrupoDialogResult {
-  const _GrupoDialogResult({required this.nombre, required this.monto});
+  const _GrupoDialogResult({required this.nombre});
 
   final String nombre;
-  final double monto;
 }
 
 class _GrupoDialog extends StatefulWidget {
@@ -667,36 +653,24 @@ class _GrupoDialog extends StatefulWidget {
 class _GrupoDialogState extends State<_GrupoDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nombre;
-  late final TextEditingController _monto;
 
   @override
   void initState() {
     super.initState();
     _nombre = TextEditingController(text: widget.grupo?.nombre ?? '');
-    _monto = TextEditingController(
-      text: formatearMonto(
-        widget.grupo?.montoInscripcionDefecto ??
-            Grupo.montoInscripcionDefectoPorDefecto,
-      ),
-    );
   }
 
   @override
   void dispose() {
     _nombre.dispose();
-    _monto.dispose();
     super.dispose();
   }
 
   void _confirmar() {
     if (!_formKey.currentState!.validate()) return;
-    Navigator.of(context).pop(
-      _GrupoDialogResult(
-        nombre: _nombre.text.trim(),
-        monto: parsearMonto(_monto.text) ??
-            Grupo.montoInscripcionDefectoPorDefecto,
-      ),
-    );
+    Navigator.of(
+      context,
+    ).pop(_GrupoDialogResult(nombre: _nombre.text.trim()));
   }
 
   @override
@@ -722,23 +696,6 @@ class _GrupoDialogState extends State<_GrupoDialog> {
               decoration: const InputDecoration(
                 labelText: 'Nombre del grupo',
                 hintText: 'Ej. Grupo 4',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _monto,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: const [MontoFormatter()],
-              validator: (valor) {
-                final monto = parsearMonto(valor ?? '');
-                if (monto == null || monto <= 0) {
-                  return 'Ingresa un monto mayor que cero';
-                }
-                return null;
-              },
-              decoration: const InputDecoration(
-                labelText: 'Monto de inscripción (Bs)',
-                hintText: '10.00',
               ),
               onFieldSubmitted: (_) => _confirmar(),
             ),
@@ -1055,8 +1012,7 @@ class _GrupoCard extends StatelessWidget {
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                '$cantidadAtletas atletas  •  $cantidadSolventes solventes\n'
-                'Inscripción: Bs ${formatearMonto(grupo.montoInscripcionDefecto)}',
+                '$cantidadAtletas atletas  •  $cantidadSolventes solventes',
                 style: theme.textTheme.bodyMedium,
               ),
             ),

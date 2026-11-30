@@ -116,29 +116,6 @@ class StorageService {
     await _guardarGrupos(grupos);
   }
 
-  /// Cambia el monto de inscripción por defecto de un grupo sin alterar sus
-  /// atletas ni el resto de sus datos.
-  Future<void> actualizarMontoInscripcionGrupo(
-    String grupoId,
-    double monto,
-  ) async {
-    if (!monto.isFinite || monto <= 0) {
-      throw ArgumentError.value(
-        monto,
-        'monto',
-        'El monto de inscripción debe ser mayor que cero.',
-      );
-    }
-
-    final grupos = _leerGrupos();
-    final index = grupos.indexWhere((g) => g.id == grupoId);
-    if (index == -1) {
-      throw StateError('No existe un grupo con id "$grupoId".');
-    }
-    grupos[index] = grupos[index].copyWith(montoInscripcionDefecto: monto);
-    await _guardarGrupos(grupos);
-  }
-
   /// Elimina un grupo y, en consecuencia, todos sus atletas asociados.
   Future<void> eliminarGrupo(String grupoId) async {
     final grupos = _leerGrupos();

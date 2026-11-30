@@ -83,15 +83,6 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
     return atletas.where((a) => a.estadoPago == estado).length;
   }
 
-  Grupo? get _grupoActual {
-    final encontrados = _grupos.where((g) => g.id == widget.grupoId);
-    return encontrados.isEmpty ? null : encontrados.first;
-  }
-
-  double get _montoInscripcionGrupo =>
-      _grupoActual?.montoInscripcionDefecto ??
-      Grupo.montoInscripcionDefectoPorDefecto;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -100,11 +91,6 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
       appBar: AppBar(
         title: Text(widget.nombreGrupo),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.tune),
-            tooltip: 'Editar cuota sugerida del grupo',
-            onPressed: _configurarMontoTotal,
-          ),
           IconButton(
             icon: const Icon(Icons.content_copy),
             tooltip: 'Copiar resumen para WhatsApp',
@@ -125,46 +111,7 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
             : Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF12352A),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.local_offer,
-                            color: Color(0xFFD4AF37),
-                            size: 22,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Cuota sugerida en Bs '
-                              '${formatearMonto(_montoInscripcionGrupo)}',
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          TextButton.icon(
-                            onPressed: _configurarMontoTotal,
-                            icon: const Icon(Icons.edit, size: 18),
-                            label: const Text('Editar'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                     child: Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -312,20 +259,6 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
     });
   }
 
-  Future<void> _configurarMontoTotal() async {
-    if (!mounted) return;
-    final monto = await _pedirMonto(
-      context,
-      titulo: 'Cuota sugerida en bolívares',
-      valorInicial: _montoInscripcionGrupo,
-    );
-    if (monto == null || !mounted) return;
-    await _ejecutar(
-      () => _storage!.actualizarMontoInscripcionGrupo(widget.grupoId, monto),
-      mensaje: 'Cuota del grupo actualizada',
-    );
-  }
-
   String _nuevoIdAtleta() {
     final base = 'atleta-${DateTime.now().microsecondsSinceEpoch}';
     var id = base;
@@ -353,7 +286,6 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
         atleta: atleta,
         grupos: _grupos,
         grupoIdInicial: atleta?.grupoId ?? widget.grupoId,
-        montoBsInicial: atleta?.montoBs ?? _montoInscripcionGrupo,
       ),
     );
     if (resultado == null) return;
@@ -449,28 +381,16 @@ String? _validarCedula(String? valor) {
   return null;
 }
 
-String? _validarMontoCampo(String? valor, {bool soloPositivo = false}) {
+String? _validarMontoCampo(String? valor) {
   final texto = valor?.trim() ?? '';
   if (texto.isEmpty) return null;
   final monto = parsearMonto(texto);
   if (monto == null || !monto.isFinite) return 'Monto inválido';
   if (monto < 0) return 'No puede ser negativo';
-  if (soloPositivo && monto <= 0) return 'Debe ser mayor que cero';
   return null;
 }
 
 double _montoOZero(String? valor) => parsearMonto(valor ?? '') ?? 0.0;
-
-Future<double?> _pedirMonto(
-  BuildContext context, {
-  required String titulo,
-  required double valorInicial,
-}) {
-  return showDialog<double>(
-    context: context,
-    builder: (_) => _MontoDialog(titulo: titulo, valorInicial: valorInicial),
-  );
-}
 
 class _AtletaCard extends StatelessWidget {
   const _AtletaCard({
@@ -628,14 +548,12 @@ class _AtletaSheet extends StatefulWidget {
     required this.id,
     required this.grupos,
     required this.grupoIdInicial,
-    required this.montoBsInicial,
     this.atleta,
   });
 
   final String id;
   final List<Grupo> grupos;
   final String grupoIdInicial;
-  final double montoBsInicial;
   final Atleta? atleta;
 
   @override
@@ -668,7 +586,7 @@ class _AtletaSheetState extends State<_AtletaSheet> {
       text: _textoMontoInicial(atleta?.montoDivisa ?? 0.0),
     );
     _montoBs = TextEditingController(
-      text: _textoMontoInicial(atleta?.montoBs ?? widget.montoBsInicial),
+      text: _textoMontoInicial(atleta?.montoBs ?? 0.0),
     );
     _notaDivisa = TextEditingController(text: atleta?.notaDivisa ?? '');
     _referenciaBs = TextEditingController(text: atleta?.referenciaBs ?? '');
@@ -898,76 +816,3 @@ class _AtletaSheetState extends State<_AtletaSheet> {
   }
 }
 
-class _MontoDialog extends StatefulWidget {
-  const _MontoDialog({required this.titulo, required this.valorInicial});
-
-  final String titulo;
-  final double valorInicial;
-
-  @override
-  State<_MontoDialog> createState() => _MontoDialogState();
-}
-
-class _MontoDialogState extends State<_MontoDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(
-      text: widget.valorInicial == 0
-          ? ''
-          : formatearMonto(widget.valorInicial),
-    );
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _confirmar() {
-    if (!_formKey.currentState!.validate()) return;
-    Navigator.of(context).pop(_montoOZero(_controller.text));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.titulo),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextFormField(
-              controller: _controller,
-              autofocus: true,
-              keyboardType: const TextInputType.numberWithOptions(
-                decimal: true,
-              ),
-              inputFormatters: const [MontoFormatter()],
-              validator: (valor) =>
-                  _validarMontoCampo(valor, soloPositivo: true),
-              decoration: const InputDecoration(
-                labelText: 'Monto (Bs)',
-                hintText: '0.00',
-              ),
-              onFieldSubmitted: (_) => _confirmar(),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(onPressed: _confirmar, child: const Text('Guardar')),
-      ],
-    );
-  }
-}
