@@ -1,13 +1,35 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/atleta.dart';
 import '../models/grupo.dart';
 import '../services/storage_service.dart';
+import '../utils/monto.dart';
 import 'grupo_detail_screen.dart';
 
 const String _solvente = 'solvente';
 const String _parcial = 'parcial';
 const String _pendiente = 'pendiente';
+
+/// Texto en minúsculas y sin acentos para comparar búsquedas.
+String _normalizarTexto(String valor) {
+  const reemplazos = {
+    'á': 'a',
+    'é': 'e',
+    'í': 'i',
+    'ó': 'o',
+    'ú': 'u',
+    'ü': 'u',
+    'ñ': 'n',
+  };
+  var resultado = valor.toLowerCase();
+  reemplazos.forEach((original, reemplazo) {
+    resultado = resultado.replaceAll(original, reemplazo);
+  });
+  return resultado;
+}
+
+String _soloDigitos(String valor) => valor.replaceAll(RegExp(r'\D'), '');
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.storage});
@@ -23,8 +45,51 @@ class _HomeScreenState extends State<HomeScreen> {
   StorageService? _storage;
   List<Grupo> _grupos = const <Grupo>[];
   List<Atleta> _atletas = const <Atleta>[];
+  final TextEditingController _busquedaController = TextEditingController();
+  String _busqueda = '';
   bool _cargando = true;
   String? _error;
+
+  @override
+  void dispose() {
+    _busquedaController.dispose();
+    super.dispose();
+  }
+
+  /// Atletas que coinciden por nombre, apellido o cédula.
+  /// La cédula se compara solo con dígitos, así que "34.125" y "34125"
+  /// encuentran el mismo registro.
+  List<Atleta> get _atletasBuscados {
+    final consulta = _normalizarTexto(_busqueda.trim());
+    if (consulta.isEmpty) return const <Atleta>[];
+
+    final digitosConsulta = _soloDigitos(consulta);
+
+    return _atletas.where((atleta) {
+      final nombreCompleto = _normalizarTexto(
+        '${atleta.nombre} ${atleta.apellido}',
+      );
+      if (nombreCompleto.contains(consulta)) return true;
+
+      final digitosCedula = _soloDigitos(atleta.cedula);
+      if (digitosConsulta.isNotEmpty) {
+        return digitosCedula.contains(digitosConsulta);
+      }
+      return false;
+    }).toList();
+  }
+
+  String _nombreGrupo(String grupoId) {
+    final encontrados = _grupos.where((g) => g.id == grupoId);
+    return encontrados.isEmpty ? 'Sin grupo' : encontrados.first.nombre;
+  }
+
+  void _abrirGrupoPorId(String grupoId) {
+    final encontrados = _grupos.where((g) => g.id == grupoId);
+    if (encontrados.isNotEmpty) {
+      _abrirGrupo(encontrados.first);
+    }
+  }
 
   @override
   void initState() {
@@ -81,6 +146,11 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('Festival Voley'),
         actions: [
           IconButton(
+            icon: const Icon(Icons.backup_outlined),
+            tooltip: 'Respaldo y restauración',
+            onPressed: _abrirRespaldo,
+          ),
+          IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Actualizar',
             onPressed: _cargar,
@@ -102,65 +172,156 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
                       children: [
-                        _ResumenGeneral(
-                          total: _atletas.length,
-                          solventes: _totalSolventes,
-                          parciales: _totalParciales,
-                          pendientes: _totalPendientes,
-                        ),
-                        const SizedBox(height: 24),
-                        Row(
-                          children: [
-                            Text('Grupos', style: theme.textTheme.headlineMedium),
-                            const Spacer(),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 6,
+                        _construirBuscador(theme),
+                        const SizedBox(height: 16),
+                        if (_busqueda.trim().isNotEmpty)
+                          ..._construirResultadosBusqueda(theme)
+                        else ...[
+                          _ResumenGeneral(
+                            total: _atletas.length,
+                            solventes: _totalSolventes,
+                            parciales: _totalParciales,
+                            pendientes: _totalPendientes,
+                          ),
+                          const SizedBox(height: 24),
+                          Row(
+                            children: [
+                              Text(
+                                'Grupos',
+                                style: theme.textTheme.headlineMedium,
                               ),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF12352A),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                '${_grupos.length}',
-                                style: const TextStyle(
-                                  color: Color(0xFF2ECC71),
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w700,
+                              const Spacer(),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF12352A),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  '${_grupos.length}',
+                                  style: const TextStyle(
+                                    color: Color(0xFF2ECC71),
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                        if (_grupos.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 48),
-                            child: Center(
-                              child: Text(
-                                'Todavía no hay grupos.\nUsa el botón + para crear uno.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(fontSize: 20),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          if (_grupos.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 48),
+                              child: Center(
+                                child: Text(
+                                  'Todavía no hay grupos.\nUsa el botón + para crear uno.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontSize: 20),
+                                ),
+                              ),
+                            )
+                          else
+                            ..._grupos.map(
+                              (grupo) => _GrupoCard(
+                                grupo: grupo,
+                                cantidadAtletas: _cantidadAtletas(grupo.id),
+                                cantidadSolventes: _cantidadSolventes(grupo.id),
+                                onAbrir: () => _abrirGrupo(grupo),
+                                onEditar: () => _editarGrupo(grupo),
+                                onEliminar: () => _eliminarGrupo(grupo),
                               ),
                             ),
-                          )
-                        else
-                          ..._grupos.map(
-                            (grupo) => _GrupoCard(
-                              grupo: grupo,
-                              cantidadAtletas: _cantidadAtletas(grupo.id),
-                              cantidadSolventes: _cantidadSolventes(grupo.id),
-                              onAbrir: () => _abrirGrupo(grupo),
-                              onRenombrar: () => _renombrarGrupo(grupo),
-                              onEliminar: () => _eliminarGrupo(grupo),
-                            ),
-                          ),
+                        ],
                       ],
                     ),
                   ),
       ),
     );
+  }
+
+  Widget _construirBuscador(ThemeData theme) {
+    return TextField(
+      controller: _busquedaController,
+      textInputAction: TextInputAction.search,
+      onChanged: (valor) => setState(() => _busqueda = valor),
+      decoration: InputDecoration(
+        labelText: 'Buscar atleta',
+        hintText: 'Nombre, apellido o cédula',
+        prefixIcon: const Icon(Icons.search),
+        suffixIcon: _busqueda.isEmpty
+            ? null
+            : IconButton(
+                icon: const Icon(Icons.clear),
+                tooltip: 'Limpiar búsqueda',
+                onPressed: () {
+                  _busquedaController.clear();
+                  setState(() => _busqueda = '');
+                },
+              ),
+      ),
+    );
+  }
+
+  List<Widget> _construirResultadosBusqueda(ThemeData theme) {
+    final resultados = _atletasBuscados;
+
+    if (resultados.isEmpty) {
+      return [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 48),
+          child: Center(
+            child: Text(
+              'No se encontraron atletas para "${_busqueda.trim()}".',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyLarge,
+            ),
+          ),
+        ),
+      ];
+    }
+
+    return [
+      Text(
+        '${resultados.length} atleta(s) encontrado(s)',
+        style: theme.textTheme.bodyMedium,
+      ),
+      const SizedBox(height: 8),
+      ...resultados.map((atleta) {
+        final inicial = atleta.nombre.isEmpty
+            ? '?'
+            : atleta.nombre[0].toUpperCase();
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            onTap: () => _abrirGrupoPorId(atleta.grupoId),
+            leading: CircleAvatar(
+              backgroundColor: const Color(0xFF12352A),
+              child: Text(
+                inicial,
+                style: const TextStyle(
+                  color: Color(0xFF2ECC71),
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            title: Text(
+              '${atleta.nombre} ${atleta.apellido}',
+              style: theme.textTheme.titleLarge,
+            ),
+            subtitle: Text(
+              'CI ${atleta.cedulaFormateada}  •  '
+              '${_nombreGrupo(atleta.grupoId)}',
+              style: theme.textTheme.bodyMedium,
+            ),
+            trailing: const Icon(Icons.chevron_right),
+          ),
+        );
+      }),
+    ];
   }
 
   Widget _construirError(ThemeData theme) {
@@ -226,32 +387,43 @@ class _HomeScreenState extends State<HomeScreen> {
     return id;
   }
 
-  Future<String?> _pedirNombre({Grupo? grupo}) {
-    return showDialog<String>(
+  Future<_GrupoDialogResult?> _pedirDatosGrupo({Grupo? grupo}) {
+    return showDialog<_GrupoDialogResult>(
       context: context,
-      builder: (_) => _NombreDialog(grupo: grupo),
+      builder: (_) => _GrupoDialog(grupo: grupo),
     );
   }
 
   Future<void> _crearGrupo() async {
-    final nombre = await _pedirNombre();
-    if (nombre == null) return;
+    final datos = await _pedirDatosGrupo();
+    if (datos == null || !mounted) return;
     await _ejecutar(
       () => _storage!.crearGrupo(
-        Grupo(id: _nuevoIdGrupo(), nombre: nombre),
+        Grupo(
+          id: _nuevoIdGrupo(),
+          nombre: datos.nombre,
+          montoInscripcionDefecto: datos.monto,
+        ),
       ),
       mensaje: 'Grupo creado',
     );
   }
 
-  Future<void> _renombrarGrupo(Grupo grupo) async {
-    final nombre = await _pedirNombre(grupo: grupo);
-    if (nombre == null || nombre == grupo.nombre) return;
+  Future<void> _editarGrupo(Grupo grupo) async {
+    final datos = await _pedirDatosGrupo(grupo: grupo);
+    if (datos == null || !mounted) return;
+    if (datos.nombre == grupo.nombre &&
+        datos.monto == grupo.montoInscripcionDefecto) {
+      return;
+    }
     await _ejecutar(
       () => _storage!.editarGrupo(
-        Grupo(id: grupo.id, nombre: nombre),
+        grupo.copyWith(
+          nombre: datos.nombre,
+          montoInscripcionDefecto: datos.monto,
+        ),
       ),
-      mensaje: 'Grupo renombrado',
+      mensaje: 'Grupo actualizado',
     );
   }
 
@@ -290,6 +462,83 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> _abrirRespaldo() async {
+    final accion = await showDialog<String>(
+      context: context,
+      builder: (_) => const _RespaldoDialog(),
+    );
+    if (!mounted || accion == null) return;
+    if (accion == 'copiar') {
+      await _copiarRespaldo();
+    } else if (accion == 'restaurar') {
+      await _restaurarRespaldo();
+    }
+  }
+
+  Future<void> _copiarRespaldo() async {
+    final storage = _storage ?? await _storageFuture;
+    if (!mounted) return;
+    try {
+      final json = storage.exportarTodoJson();
+      await Clipboard.setData(ClipboardData(text: json));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Respaldo copiado. Guárdalo en WhatsApp, Notas o Drive.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo copiar el respaldo: $e')),
+      );
+    }
+  }
+
+  Future<void> _restaurarRespaldo() async {
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (_) => const _RestaurarDialog(),
+    );
+    if (!mounted || raw == null) return;
+
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        title: const Text('Sobrescribir datos'),
+        content: const Text(
+          'Esto reemplazará todos los grupos y atletas actuales con los '
+          'del respaldo. ¿Deseas continuar?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFC94242),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Restaurar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmado != true || !mounted) return;
+
+    await _ejecutar(
+      () async {
+        final storage = _storage ?? await _storageFuture;
+        await storage.importarTodoJson(raw);
+      },
+      mensaje: 'Respaldo restaurado',
+    );
+  }
+
   void _abrirGrupo(Grupo grupo) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -303,23 +552,189 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class _NombreDialog extends StatefulWidget {
-  const _NombreDialog({this.grupo});
+class _GrupoDialogResult {
+  const _GrupoDialogResult({required this.nombre, required this.monto});
+
+  final String nombre;
+  final double monto;
+}
+
+class _GrupoDialog extends StatefulWidget {
+  const _GrupoDialog({this.grupo});
 
   final Grupo? grupo;
 
   @override
-  State<_NombreDialog> createState() => _NombreDialogState();
+  State<_GrupoDialog> createState() => _GrupoDialogState();
 }
 
-class _NombreDialogState extends State<_NombreDialog> {
-  late final TextEditingController _controller;
+class _GrupoDialogState extends State<_GrupoDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nombre;
+  late final TextEditingController _monto;
 
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: widget.grupo?.nombre ?? '');
+    _nombre = TextEditingController(text: widget.grupo?.nombre ?? '');
+    _monto = TextEditingController(
+      text: formatearMonto(
+        widget.grupo?.montoInscripcionDefecto ??
+            Grupo.montoInscripcionDefectoPorDefecto,
+      ),
+    );
   }
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    _monto.dispose();
+    super.dispose();
+  }
+
+  void _confirmar() {
+    if (!_formKey.currentState!.validate()) return;
+    Navigator.of(context).pop(
+      _GrupoDialogResult(
+        nombre: _nombre.text.trim(),
+        monto: parsearMonto(_monto.text) ??
+            Grupo.montoInscripcionDefectoPorDefecto,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final esNuevo = widget.grupo == null;
+
+    return AlertDialog(
+      title: Text(esNuevo ? 'Nuevo grupo' : 'Editar grupo'),
+      content: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              controller: _nombre,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              textInputAction: TextInputAction.next,
+              validator: (valor) => valor == null || valor.trim().isEmpty
+                  ? 'Escribe un nombre'
+                  : null,
+              decoration: const InputDecoration(
+                labelText: 'Nombre del grupo',
+                hintText: 'Ej. Grupo 4',
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _monto,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: const [MontoFormatter()],
+              validator: (valor) {
+                final monto = parsearMonto(valor ?? '');
+                if (monto == null || monto <= 0) {
+                  return 'Ingresa un monto mayor que cero';
+                }
+                return null;
+              },
+              decoration: const InputDecoration(
+                labelText: 'Monto de inscripción (Bs)',
+                hintText: '10.00',
+              ),
+              onFieldSubmitted: (_) => _confirmar(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _confirmar,
+          child: Text(esNuevo ? 'Crear' : 'Guardar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _RespaldoDialog extends StatelessWidget {
+  const _RespaldoDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return SimpleDialog(
+      title: const Text('Respaldo de datos'),
+      children: [
+        SimpleDialogOption(
+          onPressed: () => Navigator.of(context).pop('copiar'),
+          child: const Row(
+            children: [
+              Icon(Icons.copy_all_outlined, size: 26),
+              SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Copiar respaldo JSON',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Guárdalo en WhatsApp, Notas o Drive.',
+                      style: TextStyle(fontSize: 14),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.of(context).pop('restaurar'),
+          child: const Row(
+            children: [
+              Icon(Icons.restore, size: 26),
+              SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Restaurar desde JSON',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Pega aquí un respaldo copiado antes.',
+                      style: TextStyle(fontSize: 14),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RestaurarDialog extends StatefulWidget {
+  const _RestaurarDialog();
+
+  @override
+  State<_RestaurarDialog> createState() => _RestaurarDialogState();
+}
+
+class _RestaurarDialogState extends State<_RestaurarDialog> {
+  final _controller = TextEditingController();
 
   @override
   void dispose() {
@@ -329,25 +744,22 @@ class _NombreDialogState extends State<_NombreDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final esNuevo = widget.grupo == null;
-    final nombre = _controller.text.trim();
-
-    void confirmar() {
-      if (nombre.isNotEmpty) Navigator.of(context).pop(nombre);
-    }
+    final tieneTexto = _controller.text.trim().isNotEmpty;
 
     return AlertDialog(
-      title: Text(esNuevo ? 'Nuevo grupo' : 'Renombrar grupo'),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        textCapitalization: TextCapitalization.words,
-        textInputAction: TextInputAction.done,
-        onChanged: (_) => setState(() {}),
-        onSubmitted: (_) => confirmar(),
-        decoration: const InputDecoration(
-          labelText: 'Nombre del grupo',
-          hintText: 'Ej. Grupo 4',
+      title: const Text('Restaurar desde JSON'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: TextField(
+          controller: _controller,
+          maxLines: 8,
+          keyboardType: TextInputType.multiline,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(
+            labelText: 'Pega aquí el JSON del respaldo',
+            hintText: '{"version":1,"grupos":[...],"atletas":[...]}',
+            alignLabelWithHint: true,
+          ),
         ),
       ),
       actions: [
@@ -356,8 +768,10 @@ class _NombreDialogState extends State<_NombreDialog> {
           child: const Text('Cancelar'),
         ),
         FilledButton(
-          onPressed: nombre.isEmpty ? null : confirmar,
-          child: Text(esNuevo ? 'Crear' : 'Guardar'),
+          onPressed: tieneTexto
+              ? () => Navigator.of(context).pop(_controller.text.trim())
+              : null,
+          child: const Text('Continuar'),
         ),
       ],
     );
@@ -503,7 +917,7 @@ class _GrupoCard extends StatelessWidget {
     required this.cantidadAtletas,
     required this.cantidadSolventes,
     required this.onAbrir,
-    required this.onRenombrar,
+    required this.onEditar,
     required this.onEliminar,
   });
 
@@ -511,7 +925,7 @@ class _GrupoCard extends StatelessWidget {
   final int cantidadAtletas;
   final int cantidadSolventes;
   final VoidCallback onAbrir;
-  final VoidCallback onRenombrar;
+  final VoidCallback onEditar;
   final VoidCallback onEliminar;
 
   @override
@@ -545,24 +959,25 @@ class _GrupoCard extends StatelessWidget {
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                '$cantidadAtletas atletas  •  $cantidadSolventes solventes',
+                '$cantidadAtletas atletas  •  $cantidadSolventes solventes\n'
+                'Inscripción: Bs ${formatearMonto(grupo.montoInscripcionDefecto)}',
                 style: theme.textTheme.bodyMedium,
               ),
             ),
             trailing: PopupMenuButton<String>(
               tooltip: 'Opciones del grupo',
               onSelected: (value) {
-                if (value == 'renombrar') onRenombrar();
+                if (value == 'editar') onEditar();
                 if (value == 'eliminar') onEliminar();
               },
               itemBuilder: (context) => const [
                 PopupMenuItem<String>(
-                  value: 'renombrar',
+                  value: 'editar',
                   child: Row(
                     children: [
                       Icon(Icons.edit, size: 22),
                       SizedBox(width: 12),
-                      Text('Renombrar'),
+                      Text('Editar'),
                     ],
                   ),
                 ),
