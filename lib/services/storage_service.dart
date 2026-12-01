@@ -131,6 +131,73 @@ class StorageService {
     await _guardarAtletas(atletasRestantes);
   }
 
+  /// Clona un grupo y sus atletas con pagos y asistencia reiniciados.
+  Future<void> duplicarGrupo(String grupoId, String nuevoNombre) async {
+    final nombre = nuevoNombre.trim();
+    if (nombre.isEmpty) {
+      throw ArgumentError.value(nuevoNombre, 'nuevoNombre', 'No puede estar vacío.');
+    }
+
+    final grupos = _leerGrupos();
+    final grupoOriginal = grupos.where((g) => g.id == grupoId).firstOrNull;
+    if (grupoOriginal == null) {
+      throw StateError('No existe un grupo con id "$grupoId".');
+    }
+
+    final atletas = _leerAtletas();
+    final idsOcupados = <String>{
+      ...grupos.map((g) => g.id),
+      ...atletas.map((a) => a.id),
+    };
+
+    final nuevoGrupoId = _idUnico('grupo', idsOcupados);
+    idsOcupados.add(nuevoGrupoId);
+    final grupoCopia = Grupo(
+      id: nuevoGrupoId,
+      nombre: nombre,
+      metaDivisa: grupoOriginal.metaDivisa,
+      metaBs: grupoOriginal.metaBs,
+    );
+
+    final atletasCopia = atletas
+        .where((atleta) => atleta.grupoId == grupoId)
+        .map((atleta) {
+          final id = _idUnico('atleta', idsOcupados);
+          idsOcupados.add(id);
+          return Atleta(
+            id: id,
+            grupoId: nuevoGrupoId,
+            nombre: atleta.nombre,
+            apellido: atleta.apellido,
+            cedula: atleta.cedula,
+            montoDivisa: atleta.montoDivisa,
+            montoBs: atleta.montoBs,
+            pagoDivisa: false,
+            pagoBs: false,
+            notaDivisa: atleta.notaDivisa,
+            referenciaBs: atleta.referenciaBs,
+            nota: atleta.nota,
+            asistio: false,
+            metaDivisa: atleta.metaDivisa,
+            metaBs: atleta.metaBs,
+          );
+        })
+        .toList();
+
+    await _guardarGrupos([...grupos, grupoCopia]);
+    await _guardarAtletas([...atletas, ...atletasCopia]);
+  }
+
+  static String _idUnico(String prefijo, Set<String> ocupados) {
+    var id = '$prefijo-${DateTime.now().microsecondsSinceEpoch}';
+    var intento = 1;
+    while (ocupados.contains(id)) {
+      id = '$prefijo-${DateTime.now().microsecondsSinceEpoch}-$intento';
+      intento++;
+    }
+    return id;
+  }
+
   // ---------------------------------------------------------------------------
   // CRUD de atletas
   // ---------------------------------------------------------------------------
@@ -195,6 +262,35 @@ class StorageService {
     );
   }
 
+  /// Marca en un solo paso los tramos que tienen monto asignado.
+  Future<void> marcarTodoPagado(String atletaId) async {
+    await _actualizarAtleta(atletaId, (atleta) {
+      return atleta.copyWith(
+        pagoDivisa: atleta.montoDivisa > 0 ? true : atleta.pagoDivisa,
+        pagoBs: atleta.montoBs > 0 ? true : atleta.pagoBs,
+      );
+    });
+  }
+
+  Future<void> actualizarAsistencia(String atletaId, bool asistio) async {
+    await _actualizarAtleta(
+      atletaId,
+      (atleta) => atleta.copyWith(asistio: asistio),
+    );
+  }
+
+  /// Deja toda la asistencia del grupo en pendiente.
+  Future<void> reiniciarAsistenciaGrupo(String grupoId) async {
+    final atletas = _leerAtletas();
+    for (var i = 0; i < atletas.length; i++) {
+      final atleta = atletas[i];
+      if (atleta.grupoId == grupoId && atleta.asistio) {
+        atletas[i] = atleta.copyWith(asistio: false);
+      }
+    }
+    await _guardarAtletas(atletas);
+  }
+
   Future<void> _actualizarAtleta(
     String atletaId,
     Atleta Function(Atleta actual) cambio,
@@ -224,11 +320,13 @@ class StorageService {
     return jsonEncode(respaldo);
   }
 
-  /// Valida y reemplaza todos los datos locales con los de un respaldo.
+  /// Valida un respaldo y devuelve los datos que se importarían.
   ///
   /// Lanza [FormatException] con un mensaje claro si el texto está corrupto,
   /// incompleto, tiene ids repetidos o referencias a grupos inexistentes.
-  Future<void> importarTodoJson(String rawJson) async {
+  ({List<Grupo> grupos, List<Atleta> atletas}) validarTodoJson(
+    String rawJson,
+  ) {
     final grupos = <Grupo>[];
     final atletas = <Atleta>[];
 
@@ -308,8 +406,14 @@ class StorageService {
       throw FormatException('El respaldo no tiene un formato válido: $e');
     }
 
-    await _guardarGrupos(grupos);
-    await _guardarAtletas(atletas);
+    return (grupos: grupos, atletas: atletas);
+  }
+
+  /// Valida y reemplaza todos los datos locales con los de un respaldo.
+  Future<void> importarTodoJson(String rawJson) async {
+    final datos = validarTodoJson(rawJson);
+    await _guardarGrupos(datos.grupos);
+    await _guardarAtletas(datos.atletas);
   }
 
   void _validarMonto(double? monto, String nombre) {

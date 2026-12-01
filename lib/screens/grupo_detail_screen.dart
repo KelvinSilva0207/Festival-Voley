@@ -3,10 +3,12 @@ import 'package:flutter/services.dart';
 
 import '../models/atleta.dart';
 import '../models/grupo.dart';
+import '../models/recaudacion.dart';
 import '../services/storage_service.dart';
 import '../utils/cedula.dart';
 import '../utils/cedula_formatter.dart';
 import '../utils/monto.dart';
+import '../widgets/recaudacion_resumen.dart';
 
 class GrupoDetailScreen extends StatefulWidget {
   const GrupoDetailScreen({
@@ -30,11 +32,16 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
   static const String _parcial = 'parcial';
   static const String _pendiente = 'pendiente';
 
+  static const String _ordenPendientes = 'pendientes';
+  static const String _ordenNombre = 'nombre';
+  static const String _ordenCedula = 'cedula';
+
   late final Future<StorageService> _storageFuture;
   StorageService? _storage;
   List<Grupo> _grupos = const <Grupo>[];
   List<Atleta> _atletas = const <Atleta>[];
   String _filtro = _todos;
+  String _orden = _ordenPendientes;
   bool _cargando = true;
   String? _error;
 
@@ -72,16 +79,71 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
       _atletas.where((a) => a.grupoId == widget.grupoId).toList();
 
   List<Atleta> get _atletasFiltrados {
-    final atletas = _atletasDelGrupo;
-    if (_filtro == _todos) return atletas;
-    return atletas.where((a) => a.estadoPago == _filtro).toList();
+    final atletas = _filtro == _todos
+        ? _atletasDelGrupo
+        : _atletasDelGrupo.where((a) => a.estadoPago == _filtro).toList();
+
+    switch (_orden) {
+      case _ordenNombre:
+        atletas.sort(
+          (a, b) => _textoOrden('${a.nombre} ${a.apellido}').compareTo(
+            _textoOrden('${b.nombre} ${b.apellido}'),
+          ),
+        );
+      case _ordenCedula:
+        atletas.sort(
+          (a, b) => _soloDigitos(a.cedula).compareTo(_soloDigitos(b.cedula)),
+        );
+      default:
+        atletas.sort((a, b) {
+          final porEstado = _prioridadEstado(
+            a.estadoPago,
+          ).compareTo(_prioridadEstado(b.estadoPago));
+          if (porEstado != 0) return porEstado;
+          return _textoOrden(a.nombre).compareTo(_textoOrden(b.nombre));
+        });
+    }
+    return atletas;
   }
+
+  static String _textoOrden(String valor) => valor.toLowerCase()
+      .replaceAll('á', 'a')
+      .replaceAll('é', 'e')
+      .replaceAll('í', 'i')
+      .replaceAll('ó', 'o')
+      .replaceAll('ú', 'u')
+      .replaceAll('ñ', 'n');
+
+  static String _soloDigitos(String valor) =>
+      valor.replaceAll(RegExp(r'\D'), '');
+
+  static int _prioridadEstado(String estado) {
+    switch (estado) {
+      case _pendiente:
+        return 0;
+      case _parcial:
+        return 1;
+      default:
+        return 2;
+    }
+  }
+
+  int get _asistencias =>
+      _atletasDelGrupo.where((atleta) => atleta.asistio).length;
 
   int _cantidad(String estado) {
     final atletas = _atletasDelGrupo;
     if (estado == _todos) return atletas.length;
     return atletas.where((a) => a.estadoPago == estado).length;
   }
+
+  Grupo get _grupoActual => _grupos.firstWhere(
+    (grupo) => grupo.id == widget.grupoId,
+    orElse: () => Grupo(id: widget.grupoId, nombre: widget.nombreGrupo),
+  );
+
+  Recaudacion get _recaudacion =>
+      Recaudacion.deGrupo(_grupoActual, _atletasDelGrupo);
 
   @override
   Widget build(BuildContext context) {
@@ -91,6 +153,25 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
       appBar: AppBar(
         title: Text(widget.nombreGrupo),
         actions: [
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.sort),
+            tooltip: 'Ordenar atletas',
+            onSelected: (valor) => setState(() => _orden = valor),
+            itemBuilder: (_) => [
+              _itemOrden(
+                _ordenPendientes,
+                'Pendientes primero',
+                Icons.priority_high,
+              ),
+              _itemOrden(_ordenNombre, 'Nombre (A-Z)', Icons.sort_by_alpha),
+              _itemOrden(_ordenCedula, 'Cédula', Icons.numbers),
+            ],
+          ),
+          IconButton(
+            icon: const Icon(Icons.fact_check_outlined),
+            tooltip: 'Reiniciar asistencia del grupo',
+            onPressed: _reiniciarAsistencia,
+          ),
           IconButton(
             icon: const Icon(Icons.content_copy),
             tooltip: 'Copiar resumen para WhatsApp',
@@ -111,7 +192,11 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
             : Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: RecaudacionResumen(recaudacion: _recaudacion),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                     child: Wrap(
                       spacing: 8,
                       runSpacing: 8,
@@ -131,6 +216,29 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
                           _pendiente,
                           'Pendientes',
                           const Color(0xFFE57373),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFD4AF37).withValues(
+                              alpha: 0.16,
+                            ),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: const Color(0xFFD4AF37),
+                            ),
+                          ),
+                          child: Text(
+                            'Asistencia: $_asistencias/${_atletasDelGrupo.length}',
+                            style: const TextStyle(
+                              color: Color(0xFFD4AF37),
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -161,6 +269,11 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
                                 ),
                                 onCambiarPagoBs: (pagado) =>
                                     _cambiarPago(atleta, pagoBs: pagado),
+                                onCambiarAsistencia: (asistio) =>
+                                    _cambiarAsistencia(atleta, asistio),
+                                onMarcarTodoPagado: () =>
+                                    _marcarTodoPagado(atleta),
+                                onCopiarFicha: () => _copiarFicha(atleta),
                               );
                             },
                           ),
@@ -198,6 +311,26 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  PopupMenuItem<String> _itemOrden(
+    String valor,
+    String etiqueta,
+    IconData icono,
+  ) {
+    final seleccionado = _orden == valor;
+    return PopupMenuItem<String>(
+      value: valor,
+      child: Row(
+        children: [
+          Icon(icono, size: 20),
+          const SizedBox(width: 12),
+          Expanded(child: Text(etiqueta)),
+          if (seleccionado)
+            const Icon(Icons.check, size: 20, color: Color(0xFF2ECC71)),
+        ],
       ),
     );
   }
@@ -259,6 +392,84 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
     });
   }
 
+  Future<void> _cambiarAsistencia(Atleta atleta, bool asistio) async {
+    await _ejecutar(
+      () => _storage!.actualizarAsistencia(atleta.id, asistio),
+      mensaje: asistio ? 'Asistencia marcada' : 'Asistencia pendiente',
+    );
+  }
+
+  Future<void> _marcarTodoPagado(Atleta atleta) async {
+    if (atleta.totalAsignado <= 0) {
+      _mostrarMensaje('No hay montos asignados para marcar.');
+      return;
+    }
+    await _ejecutar(
+      () => _storage!.marcarTodoPagado(atleta.id),
+      mensaje: 'Todo marcado como pagado',
+    );
+  }
+
+  Future<void> _copiarFicha(Atleta atleta) async {
+    final buffer = StringBuffer()
+      ..writeln('Ficha Festival Voley')
+      ..writeln('Nombre: ${atleta.nombre} ${atleta.apellido}')
+      ..writeln('CI: ${atleta.cedulaFormateada}')
+      ..writeln('Grupo: ${widget.nombreGrupo}')
+      ..writeln('Estado: ${_etiquetaEstado(atleta.estadoPago)}')
+      ..writeln(
+        'Divisa (${Atleta.monedaDivisa}): '
+        '${formatearMonto(atleta.montoDivisa)} '
+        '(${atleta.pagoDivisa ? 'pagado' : 'pendiente'})',
+      )
+      ..writeln(
+        'Bolívares (${Atleta.monedaBs}): '
+        '${formatearMonto(atleta.montoBs)} '
+        '(${atleta.pagoBs ? 'pagado' : 'pendiente'})',
+      );
+
+    final nota = atleta.nota?.trim() ?? '';
+    if (nota.isNotEmpty) buffer.writeln('Nota: $nota');
+
+    await Clipboard.setData(ClipboardData(text: buffer.toString()));
+    _mostrarMensaje('Ficha copiada para WhatsApp');
+  }
+
+  void _mostrarMensaje(String texto) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(texto)));
+  }
+
+  Future<void> _reiniciarAsistencia() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Reiniciar asistencia'),
+        content: Text(
+          '¿Marcar toda la asistencia de "${widget.nombreGrupo}" como pendiente?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Reiniciar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true || !mounted) return;
+
+    await _ejecutar(
+      () => _storage!.reiniciarAsistenciaGrupo(widget.grupoId),
+      mensaje: 'Asistencia reiniciada',
+    );
+  }
+
   String _nuevoIdAtleta() {
     final base = 'atleta-${DateTime.now().microsecondsSinceEpoch}';
     var id = base;
@@ -300,8 +511,20 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
 
   Future<void> _exportarResumen() async {
     final atletas = _atletasDelGrupo;
+    final recaudacion = _recaudacion;
     final buffer = StringBuffer()
       ..writeln('Resumen Festival Voley - ${widget.nombreGrupo}')
+      ..writeln('Recaudación:')
+      ..writeln(
+        '  Divisa (${Atleta.monedaDivisa}): '
+        '${formatearMonto(recaudacion.recaudadoDivisa)}'
+        '${_metaParaExportar(Atleta.monedaDivisa, recaudacion.metaDivisa, recaudacion.faltaDivisa)}',
+      )
+      ..writeln(
+        '  Bolívares (${Atleta.monedaBs}): '
+        '${formatearMonto(recaudacion.recaudadoBs)}'
+        '${_metaParaExportar(Atleta.monedaBs, recaudacion.metaBs, recaudacion.faltaBs)}',
+      )
       ..writeln();
 
     if (atletas.isEmpty) {
@@ -315,8 +538,15 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
           'Estado: ${_estadoParaExportar(atleta)}',
         );
         buffer.writeln(
-          '   Divisa: ${_tramoParaExportar(atleta.montoDivisa, atleta.pagoDivisa)} | '
-          'Bolívares: ${_tramoParaExportar(atleta.montoBs, atleta.pagoBs)}',
+          '   Divisa: ${_tramoParaExportar(atleta.montoDivisa, atleta.pagoDivisa, Atleta.monedaDivisa)} | '
+          'Bolívares: ${_tramoParaExportar(atleta.montoBs, atleta.pagoBs, Atleta.monedaBs)}',
+        );
+        buffer.writeln(
+          '   Recaudado: ${Atleta.monedaDivisa} '
+          '${formatearMonto(atleta.recaudadoDivisa)} | ${Atleta.monedaBs} '
+          '${formatearMonto(atleta.recaudadoBs)}'
+          '${_metaParaExportar(Atleta.monedaDivisa, atleta.metaDivisa, atleta.faltaDivisa)}'
+          '${_metaParaExportar(Atleta.monedaBs, atleta.metaBs, atleta.faltaBs)}',
         );
       }
     }
@@ -340,10 +570,33 @@ String _estadoParaExportar(Atleta atleta) {
   }
 }
 
-String _tramoParaExportar(double monto, bool pagado) {
+String _tramoParaExportar(double monto, bool pagado, String moneda) {
   if (monto <= 0) return 'sin asignar';
   final estado = pagado ? 'pagado' : 'pendiente';
-  return 'Bs ${formatearMonto(monto)} ($estado)';
+  return '$moneda ${formatearMonto(monto)} ($estado)';
+}
+
+String _metaParaExportar(String moneda, double? meta, double? falta) {
+  if (meta == null) return '';
+  return ' / meta $moneda ${formatearMonto(meta)}, '
+      'falta $moneda ${formatearMonto(falta ?? 0)}';
+}
+
+String _textoMetaAtleta(Atleta atleta) {
+  final metas = <String>[];
+  final faltas = <String>[];
+  if (atleta.metaDivisa != null) {
+    metas.add('${Atleta.monedaDivisa} ${formatearMonto(atleta.metaDivisa!)}');
+    faltas.add(
+      '${Atleta.monedaDivisa} ${formatearMonto(atleta.faltaDivisa ?? 0)}',
+    );
+  }
+  if (atleta.metaBs != null) {
+    metas.add('${Atleta.monedaBs} ${formatearMonto(atleta.metaBs!)}');
+    faltas.add('${Atleta.monedaBs} ${formatearMonto(atleta.faltaBs ?? 0)}');
+  }
+  if (metas.isEmpty) return '';
+  return 'Meta: ${metas.join('  •  ')}  |  Falta: ${faltas.join('  •  ')}';
 }
 
 Color _colorEstado(String estado) {
@@ -398,12 +651,18 @@ class _AtletaCard extends StatelessWidget {
     required this.onEditar,
     required this.onCambiarPagoDivisa,
     required this.onCambiarPagoBs,
+    required this.onCambiarAsistencia,
+    required this.onMarcarTodoPagado,
+    required this.onCopiarFicha,
   });
 
   final Atleta atleta;
   final VoidCallback onEditar;
   final ValueChanged<bool> onCambiarPagoDivisa;
   final ValueChanged<bool> onCambiarPagoBs;
+  final ValueChanged<bool> onCambiarAsistencia;
+  final VoidCallback onMarcarTodoPagado;
+  final VoidCallback onCopiarFicha;
 
   @override
   Widget build(BuildContext context) {
@@ -411,6 +670,8 @@ class _AtletaCard extends StatelessWidget {
     final estado = atleta.estadoPago;
     final color = _colorEstado(estado);
     final inicial = atleta.nombre.isEmpty ? '?' : atleta.nombre[0].toUpperCase();
+    final textoMeta = _textoMetaAtleta(atleta);
+    final notaTexto = atleta.nota?.trim() ?? '';
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -443,10 +704,46 @@ class _AtletaCard extends StatelessWidget {
                   style: theme.textTheme.bodyMedium,
                 ),
               ),
-              trailing: IconButton(
-                icon: const Icon(Icons.edit),
-                tooltip: 'Editar atleta',
-                onPressed: onEditar,
+              trailing: PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert),
+                tooltip: 'Acciones rápidas',
+                onSelected: (value) {
+                  if (value == 'editar') onEditar();
+                  if (value == 'pagar') onMarcarTodoPagado();
+                  if (value == 'copiar') onCopiarFicha();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem<String>(
+                    value: 'editar',
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit, size: 22),
+                        SizedBox(width: 12),
+                        Text('Editar'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'pagar',
+                    child: Row(
+                      children: [
+                        Icon(Icons.payments_outlined, size: 22),
+                        SizedBox(width: 12),
+                        Text('Marcar todo pagado'),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem<String>(
+                    value: 'copiar',
+                    child: Row(
+                      children: [
+                        Icon(Icons.copy_outlined, size: 22),
+                        SizedBox(width: 12),
+                        Text('Copiar ficha WhatsApp'),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
             Container(
@@ -465,21 +762,61 @@ class _AtletaCard extends StatelessWidget {
                 ),
               ),
             ),
-            const Divider(height: 20),
+            if (notaTexto.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                notaTexto,
+                style: const TextStyle(
+                  color: Color(0xFFBDBDBD),
+                  fontSize: 13,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+            ],
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              value: atleta.asistio,
+              title: const Text(
+                'Asistió / abordó transporte',
+                style: TextStyle(fontSize: 15),
+              ),
+              controlAffinity: ListTileControlAffinity.leading,
+              onChanged: (valor) => onCambiarAsistencia(valor ?? false),
+            ),
+            const Divider(height: 12),
             _FilaPago(
-              titulo: 'Divisa',
+              titulo: 'Divisa (${Atleta.monedaDivisa})',
               monto: atleta.montoDivisa,
               pagado: atleta.pagoDivisa,
+              moneda: Atleta.monedaDivisa,
               nota: atleta.notaDivisa,
               onCambiarPago: onCambiarPagoDivisa,
             ),
             _FilaPago(
-              titulo: 'Bolívares (Transf. / Pago Móvil)',
+              titulo: 'Bolívares (${Atleta.monedaBs}, Transf. / Pago Móvil)',
               monto: atleta.montoBs,
               pagado: atleta.pagoBs,
+              moneda: Atleta.monedaBs,
               nota: atleta.referenciaBs,
               onCambiarPago: onCambiarPagoBs,
             ),
+            if (textoMeta.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  textoMeta,
+                  maxLines: 1,
+                  style: const TextStyle(
+                    color: Color(0xFFFFB300),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -492,6 +829,7 @@ class _FilaPago extends StatelessWidget {
     required this.titulo,
     required this.monto,
     required this.pagado,
+    required this.moneda,
     required this.onCambiarPago,
     this.nota,
   });
@@ -499,6 +837,7 @@ class _FilaPago extends StatelessWidget {
   final String titulo;
   final double monto;
   final bool pagado;
+  final String moneda;
   final ValueChanged<bool> onCambiarPago;
   final String? nota;
 
@@ -507,7 +846,9 @@ class _FilaPago extends StatelessWidget {
     final notaTexto = nota?.trim() ?? '';
     final sinMonto = monto <= 0;
     final detalles = <String>[
-      sinMonto ? 'Sin monto asignado' : 'Bs ${formatearMonto(monto)}',
+      sinMonto
+          ? 'Sin monto asignado'
+          : '$moneda ${formatearMonto(monto)}',
       if (notaTexto.isNotEmpty) notaTexto,
     ];
 
@@ -569,8 +910,12 @@ class _AtletaSheetState extends State<_AtletaSheet> {
   late final TextEditingController _montoBs;
   late final TextEditingController _notaDivisa;
   late final TextEditingController _referenciaBs;
+  late final TextEditingController _nota;
+  late final TextEditingController _metaDivisa;
+  late final TextEditingController _metaBs;
   late bool _pagoDivisa;
   late bool _pagoBs;
+  late bool _asistio;
   late String _grupoId;
 
   @override
@@ -590,8 +935,14 @@ class _AtletaSheetState extends State<_AtletaSheet> {
     );
     _notaDivisa = TextEditingController(text: atleta?.notaDivisa ?? '');
     _referenciaBs = TextEditingController(text: atleta?.referenciaBs ?? '');
+    _nota = TextEditingController(text: atleta?.nota ?? '');
+    _metaDivisa = TextEditingController(
+      text: _textoMeta(atleta?.metaDivisa),
+    );
+    _metaBs = TextEditingController(text: _textoMeta(atleta?.metaBs));
     _pagoDivisa = atleta?.pagoDivisa ?? false;
     _pagoBs = atleta?.pagoBs ?? false;
+    _asistio = atleta?.asistio ?? false;
     _grupoId = atleta?.grupoId ?? widget.grupoIdInicial;
   }
 
@@ -604,24 +955,36 @@ class _AtletaSheetState extends State<_AtletaSheet> {
     _montoBs.dispose();
     _notaDivisa.dispose();
     _referenciaBs.dispose();
+    _nota.dispose();
+    _metaDivisa.dispose();
+    _metaBs.dispose();
     super.dispose();
   }
 
   String _textoMontoInicial(double monto) =>
       monto == 0 ? '' : formatearMonto(monto);
 
+  static String _textoMeta(double? meta) =>
+      meta == null || meta == 0 ? '' : formatearMonto(meta);
+
+  double? _metaOpcional(String? valor) {
+    final texto = valor?.trim() ?? '';
+    if (texto.isEmpty) return null;
+    return parsearMonto(texto);
+  }
+
   double get _divisaAsignada => _montoOZero(_montoDivisa.text);
 
   double get _bsAsignado => _montoOZero(_montoBs.text);
 
   String get _estadoActual {
-    final divisaCubierta = _divisaAsignada <= 0 || _pagoDivisa;
-    final bsCubierto = _bsAsignado <= 0 || _pagoBs;
-    if (divisaCubierta && bsCubierto) return 'Solvente';
-    final pagoDivisaReal = _divisaAsignada > 0 && _pagoDivisa;
-    final pagoBsReal = _bsAsignado > 0 && _pagoBs;
-    if (pagoDivisaReal || pagoBsReal) return 'Parcial';
-    return 'Pendiente';
+    final asignado = _divisaAsignada + _bsAsignado;
+    final pagado =
+        (_pagoDivisa ? _divisaAsignada : 0.0) +
+        (_pagoBs ? _bsAsignado : 0.0);
+    if (pagado <= 0) return 'Pendiente';
+    if (asignado > 0 && pagado >= asignado) return 'Solvente';
+    return 'Parcial';
   }
 
   @override
@@ -669,6 +1032,15 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                   hintText: '34.125.789',
                 ),
               ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _nota,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Nota (opcional)',
+                  hintText: 'Ej. exonerada, abonó mitad, ida y vuelta',
+                ),
+              ),
               const SizedBox(height: 24),
               TextFormField(
                 controller: _montoDivisa,
@@ -679,7 +1051,7 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                 validator: (valor) => _validarMontoCampo(valor),
                 decoration: const InputDecoration(
                   labelText: 'Monto a pagar en Divisa (\$)',
-                  hintText: '0.00',
+                  hintText: '0,00',
                 ),
                 onChanged: (_) => setState(() {}),
               ),
@@ -688,10 +1060,10 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                 title: const Text('Divisa pagada'),
                 subtitle: Text(
                   sinMontoDivisa
-                      ? 'Sin monto asignado: cuenta como cubierta'
+                      ? 'Sin monto asignado: no cuenta como pago'
                       : 'Marca cuando el atleta ya pagó este tramo',
                 ),
-                value: sinMontoDivisa ? true : _pagoDivisa,
+                value: sinMontoDivisa ? false : _pagoDivisa,
                 onChanged: sinMontoDivisa
                     ? null
                     : (valor) => setState(() => _pagoDivisa = valor),
@@ -712,7 +1084,7 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                 validator: (valor) => _validarMontoCampo(valor),
                 decoration: const InputDecoration(
                   labelText: 'Monto a pagar en Bolívares (Bs)',
-                  hintText: '0.00',
+                  hintText: '0,00',
                 ),
                 onChanged: (_) => setState(() {}),
               ),
@@ -721,10 +1093,10 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                 title: const Text('Bolívares pagados'),
                 subtitle: Text(
                   sinMontoBs
-                      ? 'Sin monto asignado: cuenta como cubierto'
+                      ? 'Sin monto asignado: no cuenta como pago'
                       : 'Incluye transferencia y pago móvil',
                 ),
-                value: sinMontoBs ? true : _pagoBs,
+                value: sinMontoBs ? false : _pagoBs,
                 onChanged: sinMontoBs
                     ? null
                     : (valor) => setState(() => _pagoBs = valor),
@@ -735,6 +1107,38 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                   labelText: 'Referencia o últimos dígitos (opcional)',
                 ),
               ),
+              const SizedBox(height: 20),
+              const Text(
+                'Meta individual opcional: inscripción, pasajes, transporte, '
+                'aportes o colaboraciones.',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _metaDivisa,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: const [MontoFormatter()],
+                validator: _validarMontoCampo,
+                decoration: const InputDecoration(
+                  labelText: 'Meta en \$ (opcional)',
+                  hintText: '0,00',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _metaBs,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: const [MontoFormatter()],
+                validator: _validarMontoCampo,
+                decoration: const InputDecoration(
+                  labelText: 'Meta en Bs (opcional)',
+                  hintText: '0,00',
+                ),
+              ),
               const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(12),
@@ -743,8 +1147,8 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Text(
-                  'Divisa: Bs ${formatearMonto(_divisaAsignada)} | '
-                  'Bolívares: Bs ${formatearMonto(_bsAsignado)}\n'
+                  'Divisa: ${Atleta.monedaDivisa} ${formatearMonto(_divisaAsignada)} | '
+                  'Bolívares: ${Atleta.monedaBs} ${formatearMonto(_bsAsignado)}\n'
                   'Estado: $_estadoActual',
                   style: const TextStyle(fontSize: 16),
                 ),
@@ -793,8 +1197,9 @@ class _AtletaSheetState extends State<_AtletaSheet> {
   void _guardar() {
     if (!_formKey.currentState!.validate()) return;
 
-    final nota = _notaDivisa.text.trim();
+    final notaDivisaTexto = _notaDivisa.text.trim();
     final referencia = _referenciaBs.text.trim();
+    final notaGeneral = _nota.text.trim();
     final montoDivisa = _divisaAsignada;
     final montoBs = _bsAsignado;
 
@@ -809,8 +1214,12 @@ class _AtletaSheetState extends State<_AtletaSheet> {
         montoBs: montoBs,
         pagoDivisa: montoDivisa > 0 && _pagoDivisa,
         pagoBs: montoBs > 0 && _pagoBs,
-        notaDivisa: nota.isEmpty ? null : nota,
+        notaDivisa: notaDivisaTexto.isEmpty ? null : notaDivisaTexto,
         referenciaBs: referencia.isEmpty ? null : referencia,
+        nota: notaGeneral.isEmpty ? null : notaGeneral,
+        asistio: _asistio,
+        metaDivisa: _metaOpcional(_metaDivisa.text),
+        metaBs: _metaOpcional(_metaBs.text),
       ),
     );
   }

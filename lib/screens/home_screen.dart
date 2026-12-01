@@ -1,12 +1,19 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/atleta.dart';
 import '../models/grupo.dart';
+import '../models/recaudacion.dart';
 import '../services/storage_service.dart';
 import '../services/update_service.dart';
+import '../utils/monto.dart';
+import '../widgets/recaudacion_resumen.dart';
 import 'grupo_detail_screen.dart';
 
 const String _solvente = 'solvente';
@@ -32,6 +39,20 @@ String _normalizarTexto(String valor) {
 }
 
 String _soloDigitos(String valor) => valor.replaceAll(RegExp(r'\D'), '');
+
+String? _validarMetaOpcional(String? valor) {
+  final texto = valor?.trim() ?? '';
+  if (texto.isEmpty) return null;
+  final monto = parsearMonto(texto);
+  if (monto == null || !monto.isFinite || monto < 0) return 'Monto inválido';
+  return null;
+}
+
+double? _metaOpcional(String? valor) {
+  final texto = valor?.trim() ?? '';
+  if (texto.isEmpty) return null;
+  return parsearMonto(texto);
+}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, this.storage});
@@ -59,9 +80,9 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  /// Atletas que coinciden por nombre, apellido o cédula.
-  /// La cédula se compara solo con dígitos, así que "34.125" y "34125"
-  /// encuentran el mismo registro.
+  /// Atletas que coinciden por nombre, apellido, nombre completo o cédula.
+  /// La cédula se compara con y sin formato, así que "34.125" y "34125"
+  /// encuentran "34.125.789".
   List<Atleta> get _atletasBuscados {
     final consulta = _normalizarTexto(_busqueda.trim());
     if (consulta.isEmpty) return const <Atleta>[];
@@ -69,10 +90,16 @@ class _HomeScreenState extends State<HomeScreen> {
     final digitosConsulta = _soloDigitos(consulta);
 
     return _atletas.where((atleta) {
+      final nombre = _normalizarTexto(atleta.nombre);
+      final apellido = _normalizarTexto(atleta.apellido);
       final nombreCompleto = _normalizarTexto(
         '${atleta.nombre} ${atleta.apellido}',
       );
-      if (nombreCompleto.contains(consulta)) return true;
+      if (nombre.contains(consulta) ||
+          apellido.contains(consulta) ||
+          nombreCompleto.contains(consulta)) {
+        return true;
+      }
 
       final digitosCedula = _soloDigitos(atleta.cedula);
       if (digitosConsulta.isNotEmpty) {
@@ -140,6 +167,14 @@ class _HomeScreenState extends State<HomeScreen> {
       .where((a) => a.grupoId == grupoId && a.estadoPago == _solvente)
       .length;
 
+  Recaudacion get _recaudacionGeneral =>
+      Recaudacion.general(_grupos, _atletas);
+
+  Recaudacion _recaudacionGrupo(Grupo grupo) => Recaudacion.deGrupo(
+    grupo,
+    _atletas.where((a) => a.grupoId == grupo.id),
+  );
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -199,18 +234,21 @@ class _HomeScreenState extends State<HomeScreen> {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
                       children: [
-                        _construirBuscador(theme),
-                        const SizedBox(height: 16),
-                        if (_busqueda.trim().isNotEmpty)
-                          ..._construirResultadosBusqueda(theme)
-                        else ...[
+                        if (_busqueda.trim().isEmpty) ...[
                           _ResumenGeneral(
                             total: _atletas.length,
                             solventes: _totalSolventes,
                             parciales: _totalParciales,
                             pendientes: _totalPendientes,
+                            recaudacion: _recaudacionGeneral,
                           ),
-                          const SizedBox(height: 24),
+                          const SizedBox(height: 16),
+                        ],
+                        _construirBuscador(theme),
+                        const SizedBox(height: 16),
+                        if (_busqueda.trim().isNotEmpty)
+                          ..._construirResultadosBusqueda(theme)
+                        else ...[
                           Row(
                             children: [
                               Text(
@@ -256,8 +294,10 @@ class _HomeScreenState extends State<HomeScreen> {
                                 grupo: grupo,
                                 cantidadAtletas: _cantidadAtletas(grupo.id),
                                 cantidadSolventes: _cantidadSolventes(grupo.id),
+                                recaudacion: _recaudacionGrupo(grupo),
                                 onAbrir: () => _abrirGrupo(grupo),
                                 onEditar: () => _editarGrupo(grupo),
+                                onDuplicar: () => _duplicarGrupo(grupo),
                                 onEliminar: () => _eliminarGrupo(grupo),
                               ),
                             ),
@@ -275,13 +315,12 @@ class _HomeScreenState extends State<HomeScreen> {
       textInputAction: TextInputAction.search,
       onChanged: (valor) => setState(() => _busqueda = valor),
       decoration: InputDecoration(
-        labelText: 'Buscar atleta',
-        hintText: 'Nombre, apellido o cédula',
+        hintText: 'Buscar atleta por nombre, apellido o cédula...',
         prefixIcon: const Icon(Icons.search),
         suffixIcon: _busqueda.isEmpty
             ? null
             : IconButton(
-                icon: const Icon(Icons.clear),
+                icon: const Icon(Icons.close),
                 tooltip: 'Limpiar búsqueda',
                 onPressed: () {
                   _busquedaController.clear();
@@ -320,10 +359,14 @@ class _HomeScreenState extends State<HomeScreen> {
         final inicial = atleta.nombre.isEmpty
             ? '?'
             : atleta.nombre[0].toUpperCase();
+        final estado = atleta.estadoPago;
+        final colorEstado = _colorEstadoBusqueda(estado);
+
         return Card(
           clipBehavior: Clip.antiAlias,
           child: ListTile(
             onTap: () => _abrirGrupoPorId(atleta.grupoId),
+            contentPadding: const EdgeInsets.fromLTRB(16, 8, 12, 12),
             leading: CircleAvatar(
               backgroundColor: const Color(0xFF12352A),
               child: Text(
@@ -339,10 +382,33 @@ class _HomeScreenState extends State<HomeScreen> {
               '${atleta.nombre} ${atleta.apellido}',
               style: theme.textTheme.titleLarge,
             ),
-            subtitle: Text(
-              'CI ${atleta.cedulaFormateada}  •  '
-              '${_nombreGrupo(atleta.grupoId)}',
-              style: theme.textTheme.bodyMedium,
+            subtitle: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'CI ${atleta.cedulaFormateada}',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _EtiquetaBusqueda(
+                        etiqueta: _nombreGrupo(atleta.grupoId),
+                        color: const Color(0xFFD4AF37),
+                        icono: Icons.group_outlined,
+                      ),
+                      _EtiquetaBusqueda(
+                        etiqueta: _etiquetaEstadoBusqueda(estado),
+                        color: colorEstado,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
             trailing: const Icon(Icons.chevron_right),
           ),
@@ -494,7 +560,12 @@ class _HomeScreenState extends State<HomeScreen> {
     if (datos == null || !mounted) return;
     await _ejecutar(
       () => _storage!.crearGrupo(
-        Grupo(id: _nuevoIdGrupo(), nombre: datos.nombre),
+        Grupo(
+          id: _nuevoIdGrupo(),
+          nombre: datos.nombre,
+          metaDivisa: datos.metaDivisa,
+          metaBs: datos.metaBs,
+        ),
       ),
       mensaje: 'Grupo creado',
     );
@@ -503,10 +574,49 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _editarGrupo(Grupo grupo) async {
     final datos = await _pedirDatosGrupo(grupo: grupo);
     if (datos == null || !mounted) return;
-    if (datos.nombre == grupo.nombre) return;
+    if (datos.nombre == grupo.nombre &&
+        datos.metaDivisa == grupo.metaDivisa &&
+        datos.metaBs == grupo.metaBs) {
+      return;
+    }
     await _ejecutar(
-      () => _storage!.editarGrupo(grupo.copyWith(nombre: datos.nombre)),
+      () => _storage!.editarGrupo(
+        grupo.copyWith(
+          nombre: datos.nombre,
+          metaDivisa: datos.metaDivisa,
+          metaBs: datos.metaBs,
+        ),
+      ),
       mensaje: 'Grupo actualizado',
+    );
+  }
+
+  Future<String?> _pedirNombreGrupo({
+    required String titulo,
+    required String etiquetaBoton,
+    String? nombreInicial,
+  }) {
+    return showDialog<String>(
+      context: context,
+      builder: (_) => _NombreGrupoDialog(
+        titulo: titulo,
+        etiquetaBoton: etiquetaBoton,
+        nombreInicial: nombreInicial,
+      ),
+    );
+  }
+
+  Future<void> _duplicarGrupo(Grupo grupo) async {
+    final nombre = await _pedirNombreGrupo(
+      titulo: 'Duplicar grupo',
+      etiquetaBoton: 'Duplicar',
+      nombreInicial: '${grupo.nombre} (copia)',
+    );
+    if (nombre == null || !mounted) return;
+
+    await _ejecutar(
+      () => _storage!.duplicarGrupo(grupo.id, nombre),
+      mensaje: 'Grupo duplicado con pagos y asistencia pendientes',
     );
   }
 
@@ -553,6 +663,10 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted || accion == null) return;
     if (accion == 'copiar') {
       await _copiarRespaldo();
+    } else if (accion == 'exportar') {
+      await _exportarArchivoJson();
+    } else if (accion == 'importar') {
+      await _importarArchivoJson();
     } else if (accion == 'restaurar') {
       await _restaurarRespaldo();
     }
@@ -577,6 +691,93 @@ class _HomeScreenState extends State<HomeScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('No se pudo copiar el respaldo: $e')),
       );
+    }
+  }
+
+  Future<void> _exportarArchivoJson() async {
+    final storage = _storage ?? await _storageFuture;
+    if (!mounted) return;
+
+    try {
+      final ahora = DateTime.now();
+      final fecha = '${ahora.year.toString().padLeft(4, '0')}'
+          '${ahora.month.toString().padLeft(2, '0')}'
+          '${ahora.day.toString().padLeft(2, '0')}';
+      final nombre = 'respaldo_grupos_$fecha.json';
+
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              utf8.encode(storage.exportarTodoJson()),
+              name: nombre,
+              mimeType: 'application/json',
+            ),
+          ],
+          fileNameOverrides: [nombre],
+          subject: 'Respaldo Festival Voley',
+          text: 'Respaldo de grupos y atletas del Festival Voley.',
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _mostrarMensaje('No se pudo exportar el respaldo: $e');
+    }
+  }
+
+  Future<void> _importarArchivoJson() async {
+    try {
+      final archivo = await FilePicker.pickFile(
+        dialogTitle: 'Importar respaldo',
+        type: FileType.custom,
+        allowedExtensions: ['json'],
+      );
+      if (archivo == null || !mounted) return;
+
+      final contenido = utf8.decode(await archivo.readAsBytes());
+
+      final storage = _storage ?? await _storageFuture;
+      try {
+        storage.validarTodoJson(contenido);
+      } catch (e) {
+        if (mounted) _mostrarMensaje('Archivo inválido: $e');
+        return;
+      }
+      if (!mounted) return;
+
+      final confirmado = await showDialog<bool>(
+        context: context,
+        builder: (_) => AlertDialog(
+          title: const Text('Importar respaldo'),
+          content: Text(
+            'El archivo "${archivo.name}" es válido y reemplazará todos los '
+            'grupos y atletas actuales. ¿Deseas continuar?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFC94242),
+                foregroundColor: Colors.white,
+              ),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Importar'),
+            ),
+          ],
+        ),
+      );
+      if (confirmado != true || !mounted) return;
+
+      await _ejecutar(
+        () => storage.importarTodoJson(contenido),
+        mensaje: 'Respaldo importado',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _mostrarMensaje('No se pudo importar el respaldo: $e');
     }
   }
 
@@ -622,8 +823,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _abrirGrupo(Grupo grupo) {
-    Navigator.of(context).push(
+  Future<void> _abrirGrupo(Grupo grupo) async {
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => GrupoDetailScreen(
           grupoId: grupo.id,
@@ -632,13 +833,20 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ),
     );
+    if (mounted) await _cargar();
   }
 }
 
 class _GrupoDialogResult {
-  const _GrupoDialogResult({required this.nombre});
+  const _GrupoDialogResult({
+    required this.nombre,
+    this.metaDivisa,
+    this.metaBs,
+  });
 
   final String nombre;
+  final double? metaDivisa;
+  final double? metaBs;
 }
 
 class _GrupoDialog extends StatefulWidget {
@@ -653,24 +861,39 @@ class _GrupoDialog extends StatefulWidget {
 class _GrupoDialogState extends State<_GrupoDialog> {
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nombre;
+  late final TextEditingController _metaDivisa;
+  late final TextEditingController _metaBs;
 
   @override
   void initState() {
     super.initState();
     _nombre = TextEditingController(text: widget.grupo?.nombre ?? '');
+    _metaDivisa = TextEditingController(
+      text: _textoMeta(widget.grupo?.metaDivisa),
+    );
+    _metaBs = TextEditingController(text: _textoMeta(widget.grupo?.metaBs));
   }
 
   @override
   void dispose() {
     _nombre.dispose();
+    _metaDivisa.dispose();
+    _metaBs.dispose();
     super.dispose();
   }
 
+  static String _textoMeta(double? meta) =>
+      meta == null || meta == 0 ? '' : formatearMonto(meta);
+
   void _confirmar() {
     if (!_formKey.currentState!.validate()) return;
-    Navigator.of(
-      context,
-    ).pop(_GrupoDialogResult(nombre: _nombre.text.trim()));
+    Navigator.of(context).pop(
+      _GrupoDialogResult(
+        nombre: _nombre.text.trim(),
+        metaDivisa: _metaOpcional(_metaDivisa.text),
+        metaBs: _metaOpcional(_metaBs.text),
+      ),
+    );
   }
 
   @override
@@ -679,27 +902,63 @@ class _GrupoDialogState extends State<_GrupoDialog> {
 
     return AlertDialog(
       title: Text(esNuevo ? 'Nuevo grupo' : 'Editar grupo'),
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextFormField(
-              controller: _nombre,
-              autofocus: true,
-              textCapitalization: TextCapitalization.words,
-              textInputAction: TextInputAction.next,
-              validator: (valor) => valor == null || valor.trim().isEmpty
-                  ? 'Escribe un nombre'
-                  : null,
-              decoration: const InputDecoration(
-                labelText: 'Nombre del grupo',
-                hintText: 'Ej. Grupo 4',
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextFormField(
+                controller: _nombre,
+                autofocus: true,
+                textCapitalization: TextCapitalization.words,
+                textInputAction: TextInputAction.next,
+                validator: (valor) => valor == null || valor.trim().isEmpty
+                    ? 'Escribe un nombre'
+                    : null,
+                decoration: const InputDecoration(
+                  labelText: 'Nombre del grupo',
+                  hintText: 'Ej. Grupo 4',
+                ),
+                onFieldSubmitted: (_) => _confirmar(),
               ),
-              onFieldSubmitted: (_) => _confirmar(),
-            ),
-          ],
+              const SizedBox(height: 16),
+              const Text(
+                'Meta de recaudación (opcional): inscripción, pasajes, '
+                'transporte, aportes o colaboraciones.',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                controller: _metaDivisa,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: const [MontoFormatter()],
+                validator: _validarMetaOpcional,
+                textInputAction: TextInputAction.next,
+                decoration: const InputDecoration(
+                  labelText: 'Meta en \$ (opcional)',
+                  hintText: '0,00',
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _metaBs,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                inputFormatters: const [MontoFormatter()],
+                validator: _validarMetaOpcional,
+                decoration: const InputDecoration(
+                  labelText: 'Meta en Bs (opcional)',
+                  hintText: '0,00',
+                ),
+                onFieldSubmitted: (_) => _confirmar(),
+              ),
+            ],
+          ),
         ),
       ),
       actions: [
@@ -710,6 +969,76 @@ class _GrupoDialogState extends State<_GrupoDialog> {
         FilledButton(
           onPressed: _confirmar,
           child: Text(esNuevo ? 'Crear' : 'Guardar'),
+        ),
+      ],
+    );
+  }
+}
+
+class _NombreGrupoDialog extends StatefulWidget {
+  const _NombreGrupoDialog({
+    required this.titulo,
+    required this.etiquetaBoton,
+    this.nombreInicial,
+  });
+
+  final String titulo;
+  final String etiquetaBoton;
+  final String? nombreInicial;
+
+  @override
+  State<_NombreGrupoDialog> createState() => _NombreGrupoDialogState();
+}
+
+class _NombreGrupoDialogState extends State<_NombreGrupoDialog> {
+  final _formKey = GlobalKey<FormState>();
+  late final TextEditingController _nombre;
+
+  @override
+  void initState() {
+    super.initState();
+    _nombre = TextEditingController(text: widget.nombreInicial ?? '');
+  }
+
+  @override
+  void dispose() {
+    _nombre.dispose();
+    super.dispose();
+  }
+
+  void _confirmar() {
+    if (!_formKey.currentState!.validate()) return;
+    Navigator.of(context).pop(_nombre.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.titulo),
+      content: Form(
+        key: _formKey,
+        child: TextFormField(
+          controller: _nombre,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          validator: (valor) => valor == null || valor.trim().isEmpty
+              ? 'Escribe un nombre'
+              : null,
+          decoration: const InputDecoration(
+            labelText: 'Nombre del nuevo grupo',
+            hintText: 'Ej. Grupo 4',
+          ),
+          onFieldSubmitted: (_) => _confirmar(),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _confirmar,
+          child: Text(widget.etiquetaBoton),
         ),
       ],
     );
@@ -741,6 +1070,56 @@ class _RespaldoDialog extends StatelessWidget {
                     SizedBox(height: 4),
                     Text(
                       'Guárdalo en WhatsApp, Notas o Drive.',
+                      style: TextStyle(fontSize: 14),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.of(context).pop('exportar'),
+          child: const Row(
+            children: [
+              Icon(Icons.share_outlined, size: 26),
+              SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Exportar archivo .json',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Comparte respaldo_grupos_YYYYMMDD.json.',
+                      style: TextStyle(fontSize: 14),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.of(context).pop('importar'),
+          child: const Row(
+            children: [
+              Icon(Icons.file_open_outlined, size: 26),
+              SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Importar archivo .json',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Selecciona un respaldo guardado y valídalo.',
                       style: TextStyle(fontSize: 14),
                     ),
                   ],
@@ -831,18 +1210,83 @@ class _RestaurarDialogState extends State<_RestaurarDialog> {
   }
 }
 
+Color _colorEstadoBusqueda(String estado) {
+  switch (estado) {
+    case _solvente:
+      return const Color(0xFF2ECC71);
+    case _parcial:
+      return const Color(0xFFFFB300);
+    default:
+      return const Color(0xFFE57373);
+  }
+}
+
+String _etiquetaEstadoBusqueda(String estado) {
+  switch (estado) {
+    case _solvente:
+      return 'Solvente';
+    case _parcial:
+      return 'Parcial';
+    default:
+      return 'Pendiente';
+  }
+}
+
+class _EtiquetaBusqueda extends StatelessWidget {
+  const _EtiquetaBusqueda({
+    required this.etiqueta,
+    required this.color,
+    this.icono,
+  });
+
+  final String etiqueta;
+  final Color color;
+  final IconData? icono;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.7)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icono != null) ...[
+            Icon(icono, size: 14, color: color),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            etiqueta,
+            style: TextStyle(
+              color: color,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _ResumenGeneral extends StatelessWidget {
   const _ResumenGeneral({
     required this.total,
     required this.solventes,
     required this.parciales,
     required this.pendientes,
+    required this.recaudacion,
   });
 
   final int total;
   final int solventes;
   final int parciales;
   final int pendientes;
+  final Recaudacion recaudacion;
 
   @override
   Widget build(BuildContext context) {
@@ -904,6 +1348,8 @@ class _ResumenGeneral extends StatelessWidget {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          RecaudacionResumen(recaudacion: recaudacion),
         ],
       ),
     );
@@ -948,11 +1394,16 @@ class _Metrica extends StatelessWidget {
                     height: 1.1,
                   ),
                 ),
-                Text(
-                  titulo,
-                  style: const TextStyle(
-                    color: Color(0xFFD9D9D9),
-                    fontSize: 16,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    titulo,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      color: Color(0xFFD9D9D9),
+                      fontSize: 16,
+                    ),
                   ),
                 ),
               ],
@@ -969,16 +1420,20 @@ class _GrupoCard extends StatelessWidget {
     required this.grupo,
     required this.cantidadAtletas,
     required this.cantidadSolventes,
+    required this.recaudacion,
     required this.onAbrir,
     required this.onEditar,
+    required this.onDuplicar,
     required this.onEliminar,
   });
 
   final Grupo grupo;
   final int cantidadAtletas;
   final int cantidadSolventes;
+  final Recaudacion recaudacion;
   final VoidCallback onAbrir;
   final VoidCallback onEditar;
+  final VoidCallback onDuplicar;
   final VoidCallback onEliminar;
 
   @override
@@ -1020,6 +1475,7 @@ class _GrupoCard extends StatelessWidget {
               tooltip: 'Opciones del grupo',
               onSelected: (value) {
                 if (value == 'editar') onEditar();
+                if (value == 'duplicar') onDuplicar();
                 if (value == 'eliminar') onEliminar();
               },
               itemBuilder: (context) => const [
@@ -1030,6 +1486,16 @@ class _GrupoCard extends StatelessWidget {
                       Icon(Icons.edit, size: 22),
                       SizedBox(width: 12),
                       Text('Editar'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem<String>(
+                  value: 'duplicar',
+                  child: Row(
+                    children: [
+                      Icon(Icons.copy_all_outlined, size: 22),
+                      SizedBox(width: 12),
+                      Text('Duplicar grupo'),
                     ],
                   ),
                 ),
@@ -1079,6 +1545,10 @@ class _GrupoCard extends StatelessWidget {
                 ),
               ],
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: RecaudacionResumen(recaudacion: recaudacion),
           ),
         ],
       ),
