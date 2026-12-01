@@ -201,21 +201,29 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        _construirChip(_todos, 'Todos', const Color(0xFF2ECC71)),
+                        _construirChip(
+                          _todos,
+                          'Todos',
+                          const Color(0xFF2ECC71),
+                          Icons.groups_outlined,
+                        ),
                         _construirChip(
                           _solvente,
                           'Solventes',
                           const Color(0xFF2ECC71),
+                          Icons.check_circle_outline,
                         ),
                         _construirChip(
                           _parcial,
                           'Parciales',
                           const Color(0xFFFFB300),
+                          Icons.timelapse,
                         ),
                         _construirChip(
                           _pendiente,
                           'Pendientes',
                           const Color(0xFFE57373),
+                          Icons.schedule,
                         ),
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -231,13 +239,24 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
                               color: const Color(0xFFD4AF37),
                             ),
                           ),
-                          child: Text(
-                            'Asistencia: $_asistencias/${_atletasDelGrupo.length}',
-                            style: const TextStyle(
-                              color: Color(0xFFD4AF37),
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.directions_bus,
+                                size: 18,
+                                color: Color(0xFFD4AF37),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Asistencia: $_asistencias/${_atletasDelGrupo.length}',
+                                style: const TextStyle(
+                                  color: Color(0xFFD4AF37),
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -335,9 +354,19 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
     );
   }
 
-  Widget _construirChip(String valor, String etiqueta, Color color) {
+  Widget _construirChip(
+    String valor,
+    String etiqueta,
+    Color color,
+    IconData icono,
+  ) {
     final seleccionado = _filtro == valor;
     return ChoiceChip(
+      avatar: Icon(
+        icono,
+        size: 18,
+        color: seleccionado ? color : const Color(0xFFBDBDBD),
+      ),
       label: Text(
         '$etiqueta (${_cantidad(valor)})',
         style: TextStyle(
@@ -414,7 +443,7 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
     final buffer = StringBuffer()
       ..writeln('Ficha Festival Voley')
       ..writeln('Nombre: ${atleta.nombre} ${atleta.apellido}')
-      ..writeln('CI: ${atleta.cedulaFormateada}')
+      ..writeln(_textoCedula(atleta))
       ..writeln('Grupo: ${widget.nombreGrupo}')
       ..writeln('Estado: ${_etiquetaEstado(atleta.estadoPago)}')
       ..writeln(
@@ -481,6 +510,11 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
     return id;
   }
 
+  String _nombreGrupo(String grupoId) {
+    final encontrados = _grupos.where((grupo) => grupo.id == grupoId);
+    return encontrados.isEmpty ? 'Sin grupo' : encontrados.first.nombre;
+  }
+
   Future<void> _abrirFormulario({Atleta? atleta}) async {
     final id = atleta?.id ?? _nuevoIdAtleta();
     if (!mounted) return;
@@ -496,6 +530,8 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
         id: id,
         atleta: atleta,
         grupos: _grupos,
+        atletas: _atletas,
+        nombreGrupo: _nombreGrupo,
         grupoIdInicial: atleta?.grupoId ?? widget.grupoId,
       ),
     );
@@ -534,7 +570,7 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
         final atleta = atletas[i];
         buffer.writeln(
           '${i + 1}. ${atleta.nombre} ${atleta.apellido} - '
-          'CI ${atleta.cedulaFormateada} - '
+          '${_textoCedula(atleta)} - '
           'Estado: ${_estadoParaExportar(atleta)}',
         );
         buffer.writeln(
@@ -628,12 +664,6 @@ String? _validarRequerido(String? valor) {
   return null;
 }
 
-String? _validarCedula(String? valor) {
-  final digitos = (valor ?? '').replaceAll(RegExp(r'\D'), '');
-  if (digitos.isEmpty) return 'La cédula es obligatoria';
-  return null;
-}
-
 String? _validarMontoCampo(String? valor) {
   final texto = valor?.trim() ?? '';
   if (texto.isEmpty) return null;
@@ -644,6 +674,11 @@ String? _validarMontoCampo(String? valor) {
 }
 
 double _montoOZero(String? valor) => parsearMonto(valor ?? '') ?? 0.0;
+
+String _textoCedula(Atleta atleta) {
+  final cedula = atleta.cedulaFormateada;
+  return cedula.isEmpty ? 'Sin cédula' : 'CI $cedula';
+}
 
 class _AtletaCard extends StatelessWidget {
   const _AtletaCard({
@@ -673,147 +708,171 @@ class _AtletaCard extends StatelessWidget {
     final textoMeta = _textoMetaAtleta(atleta);
     final notaTexto = atleta.nota?.trim() ?? '';
 
+    final cedula = atleta.cedulaFormateada;
+
     return Card(
       clipBehavior: Clip.antiAlias,
+      margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        padding: const EdgeInsets.fromLTRB(12, 6, 4, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: CircleAvatar(
-                backgroundColor: const Color(0xFF12352A),
-                child: Text(
-                  inicial,
-                  style: const TextStyle(
-                    color: Color(0xFF2ECC71),
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              title: Text(
-                '${atleta.nombre} ${atleta.apellido}',
-                style: theme.textTheme.titleLarge,
-              ),
-              subtitle: Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  'Cédula: ${atleta.cedulaFormateada}',
-                  style: theme.textTheme.bodyMedium,
-                ),
-              ),
-              trailing: PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert),
-                tooltip: 'Acciones rápidas',
-                onSelected: (value) {
-                  if (value == 'editar') onEditar();
-                  if (value == 'pagar') onMarcarTodoPagado();
-                  if (value == 'copiar') onCopiarFicha();
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem<String>(
-                    value: 'editar',
-                    child: Row(
-                      children: [
-                        Icon(Icons.edit, size: 22),
-                        SizedBox(width: 12),
-                        Text('Editar'),
-                      ],
+            Row(
+              children: [
+                CircleAvatar(
+                  radius: 17,
+                  backgroundColor: const Color(0xFF12352A),
+                  child: Text(
+                    inicial,
+                    style: const TextStyle(
+                      color: Color(0xFF2ECC71),
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  PopupMenuItem<String>(
-                    value: 'pagar',
-                    child: Row(
-                      children: [
-                        Icon(Icons.payments_outlined, size: 22),
-                        SizedBox(width: 12),
-                        Text('Marcar todo pagado'),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem<String>(
-                    value: 'copiar',
-                    child: Row(
-                      children: [
-                        Icon(Icons.copy_outlined, size: 22),
-                        SizedBox(width: 12),
-                        Text('Copiar ficha WhatsApp'),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: color),
-              ),
-              child: Text(
-                _etiquetaEstado(estado),
-                style: TextStyle(
-                  color: color,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
                 ),
-              ),
-            ),
-            if (notaTexto.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                notaTexto,
-                style: const TextStyle(
-                  color: Color(0xFFBDBDBD),
-                  fontSize: 13,
-                  fontStyle: FontStyle.italic,
-                ),
-              ),
-            ],
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              value: atleta.asistio,
-              title: const Text(
-                'Asistió / abordó transporte',
-                style: TextStyle(fontSize: 15),
-              ),
-              controlAffinity: ListTileControlAffinity.leading,
-              onChanged: (valor) => onCambiarAsistencia(valor ?? false),
-            ),
-            const Divider(height: 12),
-            _FilaPago(
-              titulo: 'Divisa (${Atleta.monedaDivisa})',
-              monto: atleta.montoDivisa,
-              pagado: atleta.pagoDivisa,
-              moneda: Atleta.monedaDivisa,
-              nota: atleta.notaDivisa,
-              onCambiarPago: onCambiarPagoDivisa,
-            ),
-            _FilaPago(
-              titulo: 'Bolívares (${Atleta.monedaBs}, Transf. / Pago Móvil)',
-              monto: atleta.montoBs,
-              pagado: atleta.pagoBs,
-              moneda: Atleta.monedaBs,
-              nota: atleta.referenciaBs,
-              onCambiarPago: onCambiarPagoBs,
-            ),
-            if (textoMeta.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  textoMeta,
-                  maxLines: 1,
-                  style: const TextStyle(
-                    color: Color(0xFFFFB300),
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${atleta.nombre} ${atleta.apellido}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          Icon(
+                            cedula.isEmpty
+                                ? Icons.person_outline
+                                : Icons.badge_outlined,
+                            size: 13,
+                            color: const Color(0xFF9E9E9E),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            _textoCedula(atleta),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFF9E9E9E),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
+                ),
+                _BadgeEstado(estado: estado, color: color),
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert, size: 20),
+                  padding: EdgeInsets.zero,
+                  tooltip: 'Acciones rápidas',
+                  onSelected: (value) {
+                    if (value == 'editar') onEditar();
+                    if (value == 'pagar') onMarcarTodoPagado();
+                    if (value == 'copiar') onCopiarFicha();
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem<String>(
+                      value: 'editar',
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit, size: 22),
+                          SizedBox(width: 12),
+                          Text('Editar'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'pagar',
+                      child: Row(
+                        children: [
+                          Icon(Icons.payments_outlined, size: 22),
+                          SizedBox(width: 12),
+                          Text('Marcar todo pagado'),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'copiar',
+                      child: Row(
+                        children: [
+                          Icon(Icons.copy_outlined, size: 22),
+                          SizedBox(width: 12),
+                          Text('Copiar ficha WhatsApp'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: _PagoChip(
+                    etiqueta: 'Divisa',
+                    moneda: Atleta.monedaDivisa,
+                    monto: atleta.montoDivisa,
+                    pagado: atleta.pagoDivisa,
+                    nota: atleta.notaDivisa,
+                    icono: Icons.attach_money,
+                    onCambiarPago: onCambiarPagoDivisa,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _PagoChip(
+                    etiqueta: 'Bolívares',
+                    moneda: Atleta.monedaBs,
+                    monto: atleta.montoBs,
+                    pagado: atleta.pagoBs,
+                    nota: atleta.referenciaBs,
+                    icono: Icons.account_balance_wallet_outlined,
+                    onCambiarPago: onCambiarPagoBs,
+                  ),
+                ),
+                _BotonAsistencia(
+                  asistio: atleta.asistio,
+                  onCambiar: onCambiarAsistencia,
+                ),
+              ],
+            ),
+            if (notaTexto.isNotEmpty || textoMeta.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.sticky_note_2_outlined,
+                      size: 13,
+                      color: Color(0xFFBDBDBD),
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        [
+                          if (notaTexto.isNotEmpty) notaTexto,
+                          if (textoMeta.isNotEmpty) textoMeta,
+                        ].join('  •  '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFFBDBDBD),
+                          fontSize: 12,
+                          fontStyle: FontStyle.italic,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -824,20 +883,73 @@ class _AtletaCard extends StatelessWidget {
   }
 }
 
-class _FilaPago extends StatelessWidget {
-  const _FilaPago({
-    required this.titulo,
+class _BadgeEstado extends StatelessWidget {
+  const _BadgeEstado({required this.estado, required this.color});
+
+  final String estado;
+  final Color color;
+
+  static IconData _icono(String estado) {
+    switch (estado) {
+      case 'solvente':
+        return Icons.check_circle;
+      case 'parcial':
+        return Icons.timelapse;
+      default:
+        return Icons.schedule;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 220),
+      transitionBuilder: (child, animacion) =>
+          FadeTransition(opacity: animacion, child: child),
+      child: Container(
+        key: ValueKey<String>(estado),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: color),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_icono(estado), size: 13, color: color),
+            const SizedBox(width: 4),
+            Text(
+              _etiquetaEstado(estado),
+              style: TextStyle(
+                color: color,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PagoChip extends StatelessWidget {
+  const _PagoChip({
+    required this.etiqueta,
+    required this.moneda,
     required this.monto,
     required this.pagado,
-    required this.moneda,
+    required this.icono,
     required this.onCambiarPago,
     this.nota,
   });
 
-  final String titulo;
+  final String etiqueta;
+  final String moneda;
   final double monto;
   final bool pagado;
-  final String moneda;
+  final IconData icono;
   final ValueChanged<bool> onCambiarPago;
   final String? nota;
 
@@ -845,40 +957,142 @@ class _FilaPago extends StatelessWidget {
   Widget build(BuildContext context) {
     final notaTexto = nota?.trim() ?? '';
     final sinMonto = monto <= 0;
-    final detalles = <String>[
-      sinMonto
-          ? 'Sin monto asignado'
-          : '$moneda ${formatearMonto(monto)}',
-      if (notaTexto.isNotEmpty) notaTexto,
-    ];
+    final color = sinMonto
+        ? const Color(0xFF757575)
+        : (pagado ? const Color(0xFF2ECC71) : const Color(0xFFD4AF37));
+    final detalle = notaTexto.isNotEmpty
+        ? notaTexto
+        : (pagado ? 'Pagado' : 'Pendiente');
+    final estadoIcono = sinMonto ? 'sin' : (pagado ? 'pagado' : 'pendiente');
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    return Tooltip(
+      message: sinMonto
+          ? '$etiqueta sin monto asignado'
+          : '$etiqueta: toca para marcar ${pagado ? 'pendiente' : 'pagado'}',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: sinMonto ? null : () => onCambiarPago(!pagado),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: color.withValues(alpha: 0.7)),
+          ),
+          child: Row(
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: Icon(
+                  sinMonto
+                      ? Icons.remove_circle_outline
+                      : (pagado ? Icons.check_circle : icono),
+                  key: ValueKey<String>(estadoIcono),
+                  size: 16,
+                  color: color,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        sinMonto
+                            ? etiqueta
+                            : '$moneda ${formatearMonto(monto)}',
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: color,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      sinMonto ? 'Sin monto' : detalle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFFBDBDBD),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BotonAsistencia extends StatelessWidget {
+  const _BotonAsistencia({required this.asistio, required this.onCambiar});
+
+  final bool asistio;
+  final ValueChanged<bool> onCambiar;
+
+  static const _activo = Color(0xFF2ECC71);
+  static const _inactivo = Color(0xFF757575);
+
+  @override
+  Widget build(BuildContext context) {
+    final color = asistio ? _activo : _inactivo;
+    return Tooltip(
+      message: asistio ? 'Asistió / abordó transporte' : 'Marcar asistencia',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () => onCambiar(!asistio),
+          borderRadius: BorderRadius.circular(10),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOut,
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: asistio ? const Color(0x242ECC71) : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: asistio ? _activo : const Color(0xFF424242),
+                width: 1.2,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  titulo,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: Icon(
+                    asistio ? Icons.directions_bus : Icons.directions_bus_outlined,
+                    key: ValueKey<bool>(asistio),
+                    size: 16,
+                    color: color,
                   ),
                 ),
-                Text(
-                  detalles.join(' • '),
-                  style: const TextStyle(fontSize: 15),
+                const SizedBox(width: 4),
+                AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 200),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                  child: const Text('Asistió'),
                 ),
               ],
             ),
           ),
-          Switch(
-            value: sinMonto ? true : pagado,
-            onChanged: sinMonto ? null : onCambiarPago,
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -888,12 +1102,18 @@ class _AtletaSheet extends StatefulWidget {
   const _AtletaSheet({
     required this.id,
     required this.grupos,
+    required this.atletas,
+    required this.nombreGrupo,
     required this.grupoIdInicial,
     this.atleta,
   });
 
   final String id;
   final List<Grupo> grupos;
+  final List<Atleta> atletas;
+
+  /// Devuelve el nombre del grupo para el aviso de cédulas repetidas.
+  final String Function(String grupoId) nombreGrupo;
   final String grupoIdInicial;
   final Atleta? atleta;
 
@@ -1026,10 +1246,11 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                 controller: _cedula,
                 keyboardType: TextInputType.number,
                 inputFormatters: [const CedulaFormatter()],
-                validator: _validarCedula,
                 decoration: const InputDecoration(
-                  labelText: 'Cédula',
+                  labelText: 'Cédula (opcional)',
                   hintText: '34.125.789',
+                  helperText: 'Déjala vacía si el atleta no tiene cédula',
+                  prefixIcon: Icon(Icons.badge_outlined),
                 ),
               ),
               const SizedBox(height: 12),
@@ -1194,8 +1415,60 @@ class _AtletaSheetState extends State<_AtletaSheet> {
     );
   }
 
-  void _guardar() {
+  /// Avisa si la cédula ya existe en otro atleta y devuelve si se debe guardar.
+  Future<bool> _confirmarCedulaRepetida() async {
+    final digitos = _cedula.text.replaceAll(RegExp(r'\D'), '');
+    if (digitos.isEmpty) return true;
+
+    final repetidos = widget.atletas
+        .where(
+          (otro) =>
+              otro.id != widget.atleta?.id &&
+              otro.cedula.replaceAll(RegExp(r'\D'), '') == digitos,
+        )
+        .toList();
+    if (repetidos.isEmpty) return true;
+
+    final detalle = repetidos
+        .map(
+          (otro) =>
+              '• ${otro.nombre} ${otro.apellido} '
+              '(${widget.nombreGrupo(otro.grupoId)})',
+        )
+        .join('\n');
+
+    final continuar = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(
+          Icons.warning_amber_rounded,
+          color: Color(0xFFFFB300),
+          size: 32,
+        ),
+        title: const Text('Cédula repetida'),
+        content: Text(
+          'La cédula ${formatearCedula(digitos)} ya está registrada en:\n\n'
+          '$detalle\n\n¿Deseas guardar igual?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Corregir'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Guardar igual'),
+          ),
+        ],
+      ),
+    );
+    return continuar ?? false;
+  }
+
+  Future<void> _guardar() async {
     if (!_formKey.currentState!.validate()) return;
+    if (!await _confirmarCedulaRepetida()) return;
+    if (!mounted) return;
 
     final notaDivisaTexto = _notaDivisa.text.trim();
     final referencia = _referenciaBs.text.trim();

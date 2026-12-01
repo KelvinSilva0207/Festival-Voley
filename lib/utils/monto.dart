@@ -74,7 +74,11 @@ class MontoFormatter extends TextInputFormatter {
       );
     }
 
-    final texto = _unir(partes.digitos, partes.decimales);
+    // Solo se permiten dos decimales en los montos.
+    final decimales = partes.decimales.length > 2
+        ? partes.decimales.substring(0, 2)
+        : partes.decimales;
+    final texto = _unir(partes.digitos, decimales);
     return newValue.copyWith(
       text: texto,
       selection: TextSelection.collapsed(

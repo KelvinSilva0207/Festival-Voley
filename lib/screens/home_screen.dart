@@ -251,6 +251,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         else ...[
                           Row(
                             children: [
+                              const Icon(
+                                Icons.groups_outlined,
+                                color: Color(0xFF2ECC71),
+                                size: 28,
+                              ),
+                              const SizedBox(width: 8),
                               Text(
                                 'Grupos',
                                 style: theme.textTheme.headlineMedium,
@@ -265,12 +271,16 @@ class _HomeScreenState extends State<HomeScreen> {
                                   color: const Color(0xFF12352A),
                                   borderRadius: BorderRadius.circular(20),
                                 ),
-                                child: Text(
-                                  '${_grupos.length}',
-                                  style: const TextStyle(
-                                    color: Color(0xFF2ECC71),
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w700,
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 200),
+                                  child: Text(
+                                    '${_grupos.length}',
+                                    key: ValueKey<int>(_grupos.length),
+                                    style: const TextStyle(
+                                      color: Color(0xFF2ECC71),
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -388,7 +398,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'CI ${atleta.cedulaFormateada}',
+                    atleta.cedulaFormateada.isEmpty
+                        ? 'Sin cédula'
+                        : 'CI ${atleta.cedulaFormateada}',
                     style: theme.textTheme.bodyMedium,
                   ),
                   const SizedBox(height: 8),
