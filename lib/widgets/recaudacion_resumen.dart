@@ -6,14 +6,47 @@ import '../utils/monto.dart';
 
 /// Bloque compacto con lo recaudado en cada moneda y lo que falta si hay meta.
 class RecaudacionResumen extends StatelessWidget {
-  const RecaudacionResumen({super.key, required this.recaudacion});
+  const RecaudacionResumen({
+    super.key,
+    required this.recaudacion,
+    this.mostrarDivisa = true,
+    this.mostrarBs = true,
+  });
 
   final Recaudacion recaudacion;
+  final bool mostrarDivisa;
+  final bool mostrarBs;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final bloques = <Widget>[];
+    if (mostrarDivisa) {
+      bloques.add(
+        Expanded(
+          child: _ValorMoneda(
+            etiqueta: 'Divisa',
+            moneda: Atleta.monedaDivisa,
+            valor: recaudacion.recaudadoDivisa,
+          ),
+        ),
+      );
+    }
+    if (mostrarDivisa && mostrarBs) bloques.add(const SizedBox(width: 12));
+    if (mostrarBs) {
+      bloques.add(
+        Expanded(
+          child: _ValorMoneda(
+            etiqueta: 'Bolívares',
+            moneda: Atleta.monedaBs,
+            valor: recaudacion.recaudadoBs,
+          ),
+        ),
+      );
+    }
+    if (bloques.isEmpty) return const SizedBox.shrink();
 
+    final falta = _textoFaltantes(recaudacion);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -36,32 +69,14 @@ class RecaudacionResumen extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: _ValorMoneda(
-                  etiqueta: 'Divisa',
-                  moneda: Atleta.monedaDivisa,
-                  valor: recaudacion.recaudadoDivisa,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _ValorMoneda(
-                  etiqueta: 'Bolívares',
-                  moneda: Atleta.monedaBs,
-                  valor: recaudacion.recaudadoBs,
-                ),
-              ),
-            ],
-          ),
-          if (recaudacion.tieneMeta) ...[
+          Row(children: bloques),
+          if (falta.isNotEmpty) ...[
             const SizedBox(height: 8),
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
               child: Text(
-                'Falta: ${_textoFaltantes(recaudacion)}',
+                'Falta: $falta',
                 maxLines: 1,
                 style: const TextStyle(
                   color: Color(0xFFFFB300),
@@ -76,14 +91,14 @@ class RecaudacionResumen extends StatelessWidget {
     );
   }
 
-  static String _textoFaltantes(Recaudacion recaudacion) {
+  String _textoFaltantes(Recaudacion recaudacion) {
     final partes = <String>[];
-    if (recaudacion.metaDivisa != null) {
+    if (mostrarDivisa && recaudacion.metaDivisa != null) {
       partes.add(
         '${Atleta.monedaDivisa} ${formatearMonto(recaudacion.faltaDivisa ?? 0)}',
       );
     }
-    if (recaudacion.metaBs != null) {
+    if (mostrarBs && recaudacion.metaBs != null) {
       partes.add(
         '${Atleta.monedaBs} ${formatearMonto(recaudacion.faltaBs ?? 0)}',
       );

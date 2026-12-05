@@ -577,6 +577,12 @@ class _HomeScreenState extends State<HomeScreen> {
           nombre: datos.nombre,
           metaDivisa: datos.metaDivisa,
           metaBs: datos.metaBs,
+          pagosActivos: datos.pagosActivos,
+          permiteDivisa: datos.permiteDivisa,
+          permiteBs: datos.permiteBs,
+          transporteActivo: datos.transporteActivo,
+          asistenciaActiva: datos.asistenciaActiva,
+          notasActivas: datos.notasActivas,
         ),
       ),
       mensaje: 'Grupo creado',
@@ -588,7 +594,13 @@ class _HomeScreenState extends State<HomeScreen> {
     if (datos == null || !mounted) return;
     if (datos.nombre == grupo.nombre &&
         datos.metaDivisa == grupo.metaDivisa &&
-        datos.metaBs == grupo.metaBs) {
+        datos.metaBs == grupo.metaBs &&
+        datos.pagosActivos == grupo.pagosActivos &&
+        datos.permiteDivisa == grupo.permiteDivisa &&
+        datos.permiteBs == grupo.permiteBs &&
+        datos.transporteActivo == grupo.transporteActivo &&
+        datos.asistenciaActiva == grupo.asistenciaActiva &&
+        datos.notasActivas == grupo.notasActivas) {
       return;
     }
     await _ejecutar(
@@ -597,6 +609,12 @@ class _HomeScreenState extends State<HomeScreen> {
           nombre: datos.nombre,
           metaDivisa: datos.metaDivisa,
           metaBs: datos.metaBs,
+          pagosActivos: datos.pagosActivos,
+          permiteDivisa: datos.permiteDivisa,
+          permiteBs: datos.permiteBs,
+          transporteActivo: datos.transporteActivo,
+          asistenciaActiva: datos.asistenciaActiva,
+          notasActivas: datos.notasActivas,
         ),
       ),
       mensaje: 'Grupo actualizado',
@@ -854,11 +872,23 @@ class _GrupoDialogResult {
     required this.nombre,
     this.metaDivisa,
     this.metaBs,
+    required this.pagosActivos,
+    required this.permiteDivisa,
+    required this.permiteBs,
+    required this.transporteActivo,
+    required this.asistenciaActiva,
+    required this.notasActivas,
   });
 
   final String nombre;
   final double? metaDivisa;
   final double? metaBs;
+  final bool pagosActivos;
+  final bool permiteDivisa;
+  final bool permiteBs;
+  final bool transporteActivo;
+  final bool asistenciaActiva;
+  final bool notasActivas;
 }
 
 class _GrupoDialog extends StatefulWidget {
@@ -875,15 +905,26 @@ class _GrupoDialogState extends State<_GrupoDialog> {
   late final TextEditingController _nombre;
   late final TextEditingController _metaDivisa;
   late final TextEditingController _metaBs;
+  late bool _pagosActivos;
+  late bool _permiteDivisa;
+  late bool _permiteBs;
+  late bool _transporteActivo;
+  late bool _asistenciaActiva;
+  late bool _notasActivas;
 
   @override
   void initState() {
     super.initState();
-    _nombre = TextEditingController(text: widget.grupo?.nombre ?? '');
-    _metaDivisa = TextEditingController(
-      text: _textoMeta(widget.grupo?.metaDivisa),
-    );
-    _metaBs = TextEditingController(text: _textoMeta(widget.grupo?.metaBs));
+    final g = widget.grupo;
+    _nombre = TextEditingController(text: g?.nombre ?? '');
+    _metaDivisa = TextEditingController(text: _textoMeta(g?.metaDivisa));
+    _metaBs = TextEditingController(text: _textoMeta(g?.metaBs));
+    _pagosActivos = g?.pagosActivos ?? true;
+    _permiteDivisa = g?.permiteDivisa ?? true;
+    _permiteBs = g?.permiteBs ?? true;
+    _transporteActivo = g?.transporteActivo ?? false;
+    _asistenciaActiva = g?.asistenciaActiva ?? true;
+    _notasActivas = g?.notasActivas ?? true;
   }
 
   @override
@@ -899,11 +940,25 @@ class _GrupoDialogState extends State<_GrupoDialog> {
 
   void _confirmar() {
     if (!_formKey.currentState!.validate()) return;
+    final permiteDivisa = _pagosActivos ? _permiteDivisa : true;
+    final permiteBs = _pagosActivos ? _permiteBs : true;
+    if (_pagosActivos && !permiteDivisa && !permiteBs) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Elige al menos una moneda.')),
+      );
+      return;
+    }
     Navigator.of(context).pop(
       _GrupoDialogResult(
         nombre: _nombre.text.trim(),
         metaDivisa: _metaOpcional(_metaDivisa.text),
         metaBs: _metaOpcional(_metaBs.text),
+        pagosActivos: _pagosActivos,
+        permiteDivisa: permiteDivisa,
+        permiteBs: permiteBs,
+        transporteActivo: _transporteActivo,
+        asistenciaActiva: _asistenciaActiva,
+        notasActivas: _notasActivas,
       ),
     );
   }
@@ -936,9 +991,53 @@ class _GrupoDialogState extends State<_GrupoDialog> {
                 onFieldSubmitted: (_) => _confirmar(),
               ),
               const SizedBox(height: 16),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Pagos'),
+                subtitle: const Text('Activar cobros y recaudación'),
+                value: _pagosActivos,
+                onChanged: (v) => setState(() => _pagosActivos = v),
+              ),
+              if (_pagosActivos) ...[
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Permitir Divisa (\$)'),
+                  value: _permiteDivisa,
+                  onChanged: (v) => setState(() => _permiteDivisa = v ?? false),
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Permitir Bolívares (Bs)'),
+                  value: _permiteBs,
+                  onChanged: (v) => setState(() => _permiteBs = v ?? false),
+                ),
+              ],
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Transporte / Pasaje'),
+                subtitle: const Text('Control de transporte o pasaje'),
+                value: _transporteActivo,
+                onChanged: (v) => setState(() => _transporteActivo = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Asistencia'),
+                subtitle: const Text('Pase de lista / abordaje'),
+                value: _asistenciaActiva,
+                onChanged: (v) => setState(() => _asistenciaActiva = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Notas'),
+                subtitle: const Text('Notas por atleta'),
+                value: _notasActivas,
+                onChanged: (v) => setState(() => _notasActivas = v),
+              ),
+              const SizedBox(height: 8),
               const Text(
-                'Meta de recaudación (opcional): inscripción, pasajes, '
-                'transporte, aportes o colaboraciones.',
+                'Meta de recaudación (opcional).',
                 style: TextStyle(fontSize: 13),
               ),
               const SizedBox(height: 8),
@@ -1479,7 +1578,9 @@ class _GrupoCard extends StatelessWidget {
             subtitle: Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                '$cantidadAtletas atletas  •  $cantidadSolventes solventes',
+                grupo.pagosActivos
+                    ? '$cantidadAtletas atletas  •  $cantidadSolventes solventes'
+                    : '$cantidadAtletas atletas',
                 style: theme.textTheme.bodyMedium,
               ),
             ),
@@ -1528,40 +1629,46 @@ class _GrupoCard extends StatelessWidget {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Progreso de pago', style: theme.textTheme.bodyMedium),
-                    Text(
-                      '${(progreso * 100).round()}%',
-                      style: const TextStyle(
-                        color: Color(0xFF2ECC71),
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
+          if (grupo.pagosActivos)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Progreso de pago', style: theme.textTheme.bodyMedium),
+                      Text(
+                        '${(progreso * 100).round()}%',
+                        style: const TextStyle(
+                          color: Color(0xFF2ECC71),
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: LinearProgressIndicator(
-                    value: progreso,
-                    minHeight: 12,
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: progreso,
+                      minHeight: 12,
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: RecaudacionResumen(recaudacion: recaudacion),
-          ),
+          if (grupo.pagosActivos)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: RecaudacionResumen(
+                recaudacion: recaudacion,
+                mostrarDivisa: grupo.permiteDivisa,
+                mostrarBs: grupo.permiteBs,
+              ),
+            ),
         ],
       ),
     );

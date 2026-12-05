@@ -45,12 +45,10 @@ String formatearMonto(double valor) {
   return '$signo$entero,${partes[1]}';
 }
 
-/// Formatea montos mientras se escriben.
-///
-/// Los enteros se agrupan con punto (`2785` → `2.785`) y el separador decimal
-/// es la coma, con un máximo de dos decimales. Escribir un punto o una coma
-/// siempre inicia la parte decimal (`2.785` + `.` → `2.785,`), de modo que
-/// nunca hay conflicto entre ambos separadores ni saltos del cursor.
+bool _esAgrupamientoMiles(String texto) =>
+    RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(texto);
+
+/// Formatea montos mientras se escriben (miles con punto, decimal con coma).
 class MontoFormatter extends TextInputFormatter {
   const MontoFormatter();
 
@@ -59,50 +57,69 @@ class MontoFormatter extends TextInputFormatter {
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
-    final anterior = oldValue.text;
-    final nuevo = newValue.text;
+    if (newValue.composing.isValid && !newValue.composing.isCollapsed) {
+      return newValue;
+    }
 
-    final fin = newValue.selection.baseOffset < 0
-        ? nuevo.length
-        : newValue.selection.baseOffset.clamp(0, nuevo.length);
+    final raw = newValue.text;
+    if (raw.isEmpty) {
+      return const TextEditingValue(
+        text: '',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+    }
 
-    final edicion = _edicionSimple(anterior, nuevo);
-    final separadorEscrito =
-        edicion?.insertado == '.' || edicion?.insertado == ',';
+    final cursor = newValue.selection.baseOffset < 0
+        ? raw.length
+        : newValue.selection.baseOffset.clamp(0, raw.length);
+    final before = raw.substring(0, cursor);
+    final digitsBefore = _soloDigitos(before).length;
+    final cursorTrasSeparador = before.endsWith(',') || before.endsWith('.');
 
-    var corte = _corteDecimal(
-      nuevo,
-      indiceSeparador: separadorEscrito ? edicion!.indice : null,
+    final oldText = oldValue.text;
+    final insercionSimple = raw.length == oldText.length + 1;
+    final borradoSimple = raw.length + 1 == oldText.length;
+    final insertado = insercionSimple ? raw[cursor - 1] : null;
+    final oldCursor = oldValue.selection.baseOffset < 0
+        ? oldText.length
+        : oldValue.selection.baseOffset.clamp(0, oldText.length);
+
+    // Si se borra justo el separador decimal, se conserva solo la parte entera.
+    final sepAnterior = _indiceSeparadorDecimal(oldText);
+    if (sepAnterior >= 0 && borradoSimple && cursor == sepAnterior && oldCursor == sepAnterior + 1) {
+      final soloEntero = _soloDigitos(oldText.substring(0, sepAnterior));
+      final texto = _formatearEntero(soloEntero);
+      final offset = _offsetDespuesDeDigitos(texto, _soloDigitos(oldText.substring(0, sepAnterior)).length);
+      return TextEditingValue(
+        text: texto,
+        selection: TextSelection.collapsed(offset: offset),
+        composing: TextRange.empty,
+      );
+    }
+
+    final decimalIndex = _indiceSeparadorDecimal(
+      raw,
+      cursor: cursor,
+      insertado: insertado,
     );
-    if (corte < 0 && edicion == null) {
-      // Texto pegado o reemplazado de una vez: si trae un punto que no es
-      // agrupamiento de miles, se interpreta como decimal (`2785.64`).
-      corte = _corteDecimalPegado(nuevo);
+
+    var intDigits = decimalIndex >= 0
+        ? _soloDigitos(raw.substring(0, decimalIndex))
+        : _soloDigitos(raw);
+    var decDigits = decimalIndex >= 0
+        ? _soloDigitos(raw.substring(decimalIndex + 1))
+        : '';
+
+    if (decDigits.length > 2) decDigits = decDigits.substring(0, 2);
+    if (intDigits.length > 1) {
+      intDigits = intDigits.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    }
+    if (intDigits.isEmpty && (decimalIndex >= 0 || decDigits.isNotEmpty)) {
+      intDigits = '0';
     }
 
-    var digitos = corte >= 0
-        ? _soloDigitos(nuevo.substring(0, corte))
-        : _soloDigitos(nuevo);
-    var decimales = corte >= 0 ? _soloDigitos(nuevo.substring(corte + 1)) : '';
-
-    // Borrar el separador decimal descarta la parte decimal en lugar de
-    // fusionarla con los enteros: `5,50` → `5`.
-    final corteAnterior = _corteDecimal(anterior);
-    if (corte < 0 &&
-        corteAnterior >= 0 &&
-        edicion?.borrado != null &&
-        edicion!.indice == corteAnterior) {
-      digitos = _soloDigitos(anterior.substring(0, corteAnterior));
-      decimales = '';
-    }
-
-    if (decimales.length > 2) {
-      decimales = decimales.substring(0, 2);
-    }
-
-    final texto = digitos.isEmpty && decimales.isEmpty
-        ? ''
-        : _unir(digitos, decimales, conSeparador: corte >= 0);
+    final entero = _formatearEntero(intDigits);
+    final texto = decimalIndex >= 0 ? '$entero,$decDigits' : entero;
 
     if (texto.isEmpty) {
       return const TextEditingValue(
@@ -111,105 +128,68 @@ class MontoFormatter extends TextInputFormatter {
       );
     }
 
-    // Al escribir al final el cursor queda al final (también detrás del
-    // separador decimal); en ediciones intermedias se ubica tras el último
-    // dígito que quedó antes del cursor.
-    final offset = fin >= nuevo.length
-        ? texto.length
-        : _offsetDespuesDeDigitos(
-            texto,
-            _soloDigitos(nuevo.substring(0, fin)).length,
-          );
+    var offset = _offsetDespuesDeDigitos(texto, digitsBefore);
+    if (decimalIndex >= 0 && cursorTrasSeparador) {
+      final sep = texto.indexOf(',');
+      if (sep >= 0) offset = sep + 1;
+    }
+    offset = offset.clamp(0, texto.length);
 
-    return newValue.copyWith(
+    return TextEditingValue(
       text: texto,
       selection: TextSelection.collapsed(offset: offset),
+      composing: TextRange.empty,
     );
   }
-}
 
-/// Una edición de un solo carácter (escritura o borrado) y su posición.
-class _Edicion {
-  const _Edicion({required this.indice, this.insertado, this.borrado});
-
-  final int indice;
-  final String? insertado;
-  final String? borrado;
-}
-
-_Edicion? _edicionSimple(String anterior, String nuevo) {
-  final escribiendo = nuevo.length > anterior.length;
-  final largo = escribiendo ? nuevo : anterior;
-  final corto = escribiendo ? anterior : nuevo;
-  if (largo.length != corto.length + 1) return null;
-
-  var i = 0;
-  while (i < corto.length && largo[i] == corto[i]) {
-    i++;
-  }
-  if (largo.substring(i + 1) != corto.substring(i)) return null;
-
-  final caracter = largo[i];
-  return escribiendo
-      ? _Edicion(indice: i, insertado: caracter)
-      : _Edicion(indice: i, borrado: caracter);
-}
-
-/// Posición del separador decimal en el texto, o `-1` si solo hay enteros.
-///
-/// La coma siempre es decimal. Un punto solo lo es cuando el usuario acaba de
-/// escribirlo (`indiceSeparador`) o cuando viene en un texto pegado que no
-/// forma un agrupamiento de miles; si no, todos los puntos son de miles.
-int _corteDecimal(String texto, {int? indiceSeparador}) {
-  final coma = texto.indexOf(',');
-  if (coma >= 0) return coma;
-
-  if (indiceSeparador != null &&
-      indiceSeparador < texto.length &&
-      texto[indiceSeparador] == '.') {
-    return indiceSeparador;
-  }
-  return -1;
-}
-
-int _corteDecimalPegado(String texto) {
-  final punto = texto.indexOf('.');
-  if (punto < 0) return -1;
-  if (punto >= texto.length - 1) return -1;
-  if (texto.indexOf('.', punto + 1) >= 0) return -1;
-  return _esAgrupamientoMiles(texto) ? -1 : punto;
-}
-
-String _soloDigitos(String texto) => texto.replaceAll(RegExp(r'\D'), '');
-
-bool _esAgrupamientoMiles(String texto) =>
-    RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(texto);
-
-String _unir(
-  String digitos,
-  String decimales, {
-  bool conSeparador = false,
-}) {
-  final entero = digitos.replaceAllMapped(
-    RegExp(r'(\d{1,3})(?=(\d{3})+$)'),
-    (match) => '${match.group(1)}.',
-  );
-  return decimales.isEmpty && !conSeparador
-      ? entero
-      : '$entero,$decimales';
-}
-
-int _offsetDespuesDeDigitos(String texto, int cantidadDigitos) {
-  if (cantidadDigitos <= 0) return 0;
-
-  var contados = 0;
-  for (var i = 0; i < texto.length; i++) {
-    final codigo = texto.codeUnitAt(i);
-    if (codigo >= 48 && codigo <= 57) {
-      contados++;
-      if (contados == cantidadDigitos) return i + 1;
+  static int _indiceSeparadorDecimal(
+    String texto, {
+    int? cursor,
+    String? insertado,
+  }) {
+    // Si el usuario acaba de escribir un separador, úsalo como decimal.
+    if ((insertado == ',' || insertado == '.') && cursor != null) {
+      final idx = cursor - 1;
+      if (idx >= 0 && idx < texto.length && texto[idx] == insertado) {
+        return idx;
+      }
     }
+
+    final coma = texto.lastIndexOf(',');
+    if (coma >= 0) return coma;
+
+    final puntos = RegExp(r'\.').allMatches(texto).toList();
+    if (puntos.isEmpty) return -1;
+    if (puntos.length > 1) return -1; // varios puntos: miles
+
+    final punto = puntos.single.start;
+    final despues = texto.length - punto - 1;
+    final pareceDecimal = despues <= 2;
+    final pareceMiles = RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(texto);
+    if (pareceDecimal && !pareceMiles) return punto;
+    return -1;
   }
 
-  return texto.length;
+  static String _soloDigitos(String texto) => texto.replaceAll(RegExp(r'\D'), '');
+
+  static String _formatearEntero(String digitos) {
+    if (digitos.isEmpty) return '';
+    return digitos.replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+$)'),
+      (match) => '${match.group(1)}.',
+    );
+  }
+
+  static int _offsetDespuesDeDigitos(String texto, int cantidadDigitos) {
+    if (cantidadDigitos <= 0) return 0;
+    var contados = 0;
+    for (var i = 0; i < texto.length; i++) {
+      final c = texto.codeUnitAt(i);
+      if (c >= 48 && c <= 57) {
+        contados++;
+        if (contados == cantidadDigitos) return i + 1;
+      }
+    }
+    return texto.length;
+  }
 }

@@ -157,6 +157,12 @@ class StorageService {
       nombre: nombre,
       metaDivisa: grupoOriginal.metaDivisa,
       metaBs: grupoOriginal.metaBs,
+      pagosActivos: grupoOriginal.pagosActivos,
+      permiteDivisa: grupoOriginal.permiteDivisa,
+      permiteBs: grupoOriginal.permiteBs,
+      transporteActivo: grupoOriginal.transporteActivo,
+      asistenciaActiva: grupoOriginal.asistenciaActiva,
+      notasActivas: grupoOriginal.notasActivas,
     );
 
     final atletasCopia = atletas
@@ -262,12 +268,28 @@ class StorageService {
     );
   }
 
+  Future<void> actualizarAbonoDivisa(String atletaId, double abono) async {
+    _validarMonto(abono, 'abonoDivisa');
+    await _actualizarAtleta(
+      atletaId,
+      (atleta) => atleta.copyWith(abonoDivisa: abono),
+    );
+  }
+
+  Future<void> actualizarAbonoBs(String atletaId, double abono) async {
+    _validarMonto(abono, 'abonoBs');
+    await _actualizarAtleta(
+      atletaId,
+      (atleta) => atleta.copyWith(abonoBs: abono),
+    );
+  }
+
   /// Marca en un solo paso los tramos que tienen monto asignado.
   Future<void> marcarTodoPagado(String atletaId) async {
     await _actualizarAtleta(atletaId, (atleta) {
       return atleta.copyWith(
-        pagoDivisa: atleta.montoDivisa > 0 ? true : atleta.pagoDivisa,
-        pagoBs: atleta.montoBs > 0 ? true : atleta.pagoBs,
+        abonoDivisa: atleta.montoDivisa > 0 ? atleta.montoDivisa : atleta.abonoDivisa,
+        abonoBs: atleta.montoBs > 0 ? atleta.montoBs : atleta.abonoBs,
       );
     });
   }
@@ -286,6 +308,55 @@ class StorageService {
       final atleta = atletas[i];
       if (atleta.grupoId == grupoId && atleta.asistio) {
         atletas[i] = atleta.copyWith(asistio: false);
+      }
+    }
+    await _guardarAtletas(atletas);
+  }
+
+  /// Reinicia pagos (abonos) del grupo.
+  Future<void> reiniciarPagosGrupo(String grupoId) async {
+    final atletas = _leerAtletas();
+    for (var i = 0; i < atletas.length; i++) {
+      final a = atletas[i];
+      if (a.grupoId == grupoId && (a.abonoDivisa != 0 || a.abonoBs != 0)) {
+        atletas[i] = a.copyWith(abonoDivisa: 0.0, abonoBs: 0.0);
+      }
+    }
+    await _guardarAtletas(atletas);
+  }
+
+  Future<void> actualizarAsistenciaLote(List<String> ids, bool asistio) async {
+    final set = ids.toSet();
+    final atletas = _leerAtletas();
+    for (var i = 0; i < atletas.length; i++) {
+      if (set.contains(atletas[i].id)) {
+        atletas[i] = atletas[i].copyWith(asistio: asistio);
+      }
+    }
+    await _guardarAtletas(atletas);
+  }
+
+  Future<void> aplicarNotaLote(List<String> ids, String? nota) async {
+    final set = ids.toSet();
+    final atletas = _leerAtletas();
+    for (var i = 0; i < atletas.length; i++) {
+      if (set.contains(atletas[i].id)) {
+        atletas[i] = atletas[i].copyWith(nota: nota);
+      }
+    }
+    await _guardarAtletas(atletas);
+  }
+
+  Future<void> marcarPagadoLote(List<String> ids) async {
+    final set = ids.toSet();
+    final atletas = _leerAtletas();
+    for (var i = 0; i < atletas.length; i++) {
+      final a = atletas[i];
+      if (set.contains(a.id)) {
+        atletas[i] = a.copyWith(
+          abonoDivisa: a.montoDivisa > 0 ? a.montoDivisa : a.abonoDivisa,
+          abonoBs: a.montoBs > 0 ? a.montoBs : a.abonoBs,
+        );
       }
     }
     await _guardarAtletas(atletas);
