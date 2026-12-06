@@ -1057,10 +1057,8 @@ class _GrupoDialogState extends State<_GrupoDialog> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _metaBs,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: const [MontoFormatter()],
+                keyboardType: TextInputType.number,
+                inputFormatters: const [MontoFormatter(centavos: true)],
                 validator: _validarMetaOpcional,
                 decoration: const InputDecoration(
                   labelText: 'Meta en Bs (opcional)',

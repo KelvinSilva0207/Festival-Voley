@@ -101,32 +101,26 @@ class Atleta {
   /// Cédula con puntos cada tres dígitos, incluso si se guardó sin formatear.
   String get cedulaFormateada => formatearCedula(cedula);
 
-  double get abonoDivisaEfectivo => _cap(abonoDivisa, montoDivisa);
-  double get abonoBsEfectivo => _cap(abonoBs, montoBs);
+  double get abonoDivisaEfectivo => abonoDivisa < 0 ? 0.0 : abonoDivisa;
+  double get abonoBsEfectivo => abonoBs < 0 ? 0.0 : abonoBs;
 
   double get saldoDivisa => _saldo(montoDivisa, abonoDivisa);
   double get saldoBs => _saldo(montoBs, abonoBs);
 
-  bool get divisaCubierta => montoDivisa <= 0 || abonoDivisaEfectivo >= montoDivisa;
-  bool get bsCubierto => montoBs <= 0 || abonoBsEfectivo >= montoBs;
+  bool get divisaCubierta => montoDivisa <= 0 ? abonoDivisaEfectivo > 0 : abonoDivisaEfectivo >= montoDivisa;
+  bool get bsCubierto => montoBs <= 0 ? abonoBsEfectivo > 0 : abonoBsEfectivo >= montoBs;
 
   // Compatibilidad con código/UI existente.
-  bool get pagoDivisa => divisaCubierta && montoDivisa > 0;
-  bool get pagoBs => bsCubierto && montoBs > 0;
+  bool get pagoDivisa => divisaCubierta && (montoDivisa > 0 || abonoDivisaEfectivo > 0);
+  bool get pagoBs => bsCubierto && (montoBs > 0 || abonoBsEfectivo > 0);
 
   double get totalAsignado => montoDivisa + montoBs;
 
-  /// Total efectivamente abonado (capado al monto asignado).
+  /// Total efectivamente abonado (real, permite excedente).
   double get totalPagado => abonoDivisaEfectivo + abonoBsEfectivo;
 
   double get recaudadoDivisa => abonoDivisaEfectivo;
   double get recaudadoBs => abonoBsEfectivo;
-
-  static double _cap(double abono, double monto) {
-    if (monto <= 0) return 0.0;
-    if (abono <= 0) return 0.0;
-    return abono >= monto ? monto : abono;
-  }
 
   static double _saldo(double monto, double abono) {
     if (monto <= 0) return 0.0;
@@ -146,16 +140,16 @@ class Atleta {
   }
 
   /// Estado según los montos abonados:
-  /// - "pendiente": no hay pagos marcados o el monto pagado es 0.
-  /// - "parcial": pagó algo pero aún falta para cubrir el total asignado.
-  /// - "solvente": cubrió por completo el total asignado (que debe ser > 0).
+  /// - "pendiente": no hay abono.
+  /// - "parcial": abonó algo pero falta para cubrir el monto asignado.
+  /// - "solvente": cubrió el monto asignado (o colaboró sin monto fijo).
   String get estadoPago {
     final pagado = totalPagado;
     if (pagado <= 0) return 'pendiente';
 
     final total = totalAsignado;
-    if (total > 0 && pagado >= total) return 'solvente';
-
+    if (total <= 0) return 'solvente'; // colaboración libre
+    if (pagado >= total) return 'solvente';
     return 'parcial';
   }
 

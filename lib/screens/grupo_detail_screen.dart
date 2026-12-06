@@ -489,10 +489,22 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
   }) async {
     await _ejecutar(() async {
       if (pagoDivisa != null) {
-        await _storage!.actualizarAbonoDivisa(atleta.id, pagoDivisa ? atleta.montoDivisa : 0.0);
+        final valor = pagoDivisa
+            ? (atleta.montoDivisa > 0 ? atleta.montoDivisa : (atleta.abonoDivisa > 0 ? atleta.abonoDivisa : 0.0))
+            : 0.0;
+        if (pagoDivisa && atleta.montoDivisa <= 0 && valor <= 0) {
+          // colaboración libre sin monto: abrir editor
+        } else {
+          await _storage!.actualizarAbonoDivisa(atleta.id, valor);
+        }
       }
       if (pagoBs != null) {
-        await _storage!.actualizarAbonoBs(atleta.id, pagoBs ? atleta.montoBs : 0.0);
+        final valor = pagoBs
+            ? (atleta.montoBs > 0 ? atleta.montoBs : (atleta.abonoBs > 0 ? atleta.abonoBs : 0.0))
+            : 0.0;
+        if (!(pagoBs && atleta.montoBs <= 0 && valor <= 0)) {
+          await _storage!.actualizarAbonoBs(atleta.id, valor);
+        }
       }
     });
   }
@@ -500,12 +512,13 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
   Future<void> _editarAbono(Atleta atleta, {required bool esDivisa}) async {
     final actual = esDivisa ? atleta.abonoDivisa : atleta.abonoBs;
     final asignado = esDivisa ? atleta.montoDivisa : atleta.montoBs;
+    final restante = (asignado - actual) > 0 ? (asignado - actual) : 0.0;
     final controller = TextEditingController(text: actual == 0 ? '' : formatearMonto(actual));
     final formKey = GlobalKey<FormState>();
     final nuevo = await showDialog<double>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Abono ${esDivisa ? 'Divisa' : 'Bolívares'}'),
+        title: Text('${asignado > 0 ? 'Abono' : 'Colaboración'} ${esDivisa ? 'Divisa' : 'Bolívares'}'),
         content: Form(
           key: formKey,
           child: TextFormField(
@@ -514,18 +527,18 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: const [MontoFormatter()],
             decoration: InputDecoration(
-              labelText: 'Abonado (asignado: ${formatearMonto(asignado)})',
+              labelText: asignado > 0 ? 'Abonado (asignado: ${formatearMonto(asignado)})' : 'Monto entregado (opcional)',
               hintText: '0,00',
             ),
-            validator: (v) {
-              final err = _validarMontoCampo(v);
-              if (err != null) return err;
-              if (_montoOZero(v ?? '') > asignado && asignado > 0) return 'No puede superar el monto';
-              return null;
-            },
+            validator: (v) => _validarMontoCampo(v),
           ),
         ),
         actions: [
+          if (asignado > 0 && restante > 0)
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(asignado),
+              child: const Text('Pago completo'),
+            ),
           TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
           FilledButton(
             onPressed: () {
@@ -555,14 +568,17 @@ class _GrupoDetailScreenState extends State<GrupoDetailScreen> {
   }
 
   Future<void> _marcarTodoPagado(Atleta atleta) async {
-    if (atleta.totalAsignado <= 0) {
-      _mostrarMensaje('No hay montos asignados para marcar.');
+    final g = _grupoActual;
+    final tieneMonto = (g.permiteDivisa && atleta.montoDivisa > 0) || (g.permiteBs && atleta.montoBs > 0);
+    if (!tieneMonto) {
+      // Modo colaboración libre: marcar como colaboró (sin monto).
+      await _ejecutar(() async {
+        if (g.permiteDivisa) await _storage!.actualizarAbonoDivisa(atleta.id, atleta.abonoDivisa > 0 ? atleta.abonoDivisa : 1);
+        if (g.permiteBs) await _storage!.actualizarAbonoBs(atleta.id, atleta.abonoBs > 0 ? atleta.abonoBs : 1);
+      }, mensaje: 'Marcado como colaboró');
       return;
     }
-    await _ejecutar(
-      () => _storage!.marcarTodoPagado(atleta.id),
-      mensaje: 'Todo marcado como pagado',
-    );
+    await _ejecutar(() => _storage!.marcarTodoPagado(atleta.id), mensaje: 'Todo marcado como pagado');
   }
 
   Future<void> _copiarFicha(Atleta atleta) async {
@@ -1167,21 +1183,29 @@ class _PagoChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final notaTexto = nota?.trim() ?? '';
     final sinMonto = monto <= 0;
+    final colaboro = sinMonto && abonado > 0;
     final parcial = !sinMonto && abonado > 0 && saldo > 0;
+    final completo = !sinMonto && saldo <= 0 && abonado > 0;
     final color = sinMonto
-        ? const Color(0xFF757575)
-        : (pagado ? const Color(0xFF2ECC71) : (parcial ? const Color(0xFFFFB300) : const Color(0xFFD4AF37)));
+        ? (colaboro ? const Color(0xFF2ECC71) : const Color(0xFF757575))
+        : (completo ? const Color(0xFF2ECC71) : (parcial ? const Color(0xFFFFB300) : const Color(0xFFD4AF37)));
     final detalle = notaTexto.isNotEmpty
         ? notaTexto
-        : (sinMonto ? 'Sin monto' : (pagado ? 'Pagado' : 'Abonado $moneda ${formatearMonto(abonado)} • Falta $moneda ${formatearMonto(saldo)}'));
-    final estadoIcono = sinMonto ? 'sin' : (pagado ? 'pagado' : (parcial ? 'parcial' : 'pendiente'));
+        : (sinMonto
+            ? (colaboro ? 'Colaboró $moneda ${formatearMonto(abonado)}' : 'Sin monto (toca para registrar)')
+            : (completo
+                ? (abonado > monto ? 'Pagado $moneda ${formatearMonto(abonado)}' : 'Pagado')
+                : 'Abonado $moneda ${formatearMonto(abonado)} • Falta $moneda ${formatearMonto(saldo)}'));
+    final estadoIcono = sinMonto ? (colaboro ? 'colaboro' : 'sin') : (completo ? 'pagado' : (parcial ? 'parcial' : 'pendiente'));
 
     return Tooltip(
-      message: sinMonto ? '$etiqueta sin monto asignado' : '$etiqueta: toca para editar abono (mantén para marcar todo)',
+      message: sinMonto
+          ? '$etiqueta: toca para registrar colaboración'
+          : '$etiqueta: toca para editar abono (mantén para marcar pagado)',
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
-        onTap: sinMonto ? null : onEditarAbono,
-        onLongPress: sinMonto ? null : () => onCambiarPago(!pagado),
+        onTap: onEditarAbono,
+        onLongPress: sinMonto ? () => onCambiarPago(!colaboro) : () => onCambiarPago(!pagado),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
@@ -1197,8 +1221,8 @@ class _PagoChip extends StatelessWidget {
                 duration: const Duration(milliseconds: 200),
                 child: Icon(
                   sinMonto
-                      ? Icons.remove_circle_outline
-                      : (pagado ? Icons.check_circle : (parcial ? Icons.timelapse : icono)),
+                      ? (colaboro ? Icons.check_circle : Icons.volunteer_activism_outlined)
+                      : (completo ? Icons.check_circle : (parcial ? Icons.timelapse : icono)),
                   key: ValueKey<String>(estadoIcono),
                   size: 16,
                   color: color,
@@ -1214,7 +1238,7 @@ class _PagoChip extends StatelessWidget {
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        sinMonto ? etiqueta : '$moneda ${formatearMonto(monto)}',
+                        sinMonto ? (colaboro ? '$moneda ${formatearMonto(abonado)}' : etiqueta) : '$moneda ${formatearMonto(monto)}',
                         maxLines: 1,
                         style: TextStyle(color: color, fontSize: 14, fontWeight: FontWeight.w700),
                       ),
@@ -1417,19 +1441,13 @@ class _AtletaSheetState extends State<_AtletaSheet> {
     final divisa = g.pagosActivos && g.permiteDivisa ? _divisaAsignada : 0.0;
     final bs = g.pagosActivos && g.permiteBs ? _bsAsignado : 0.0;
     final asignado = divisa + bs;
-    final pagado = (divisa > 0 ? (_abonoDivisaValor > divisa ? divisa : _abonoDivisaValor) : 0.0) +
-        (bs > 0 ? (_abonoBsValor > bs ? bs : _abonoBsValor) : 0.0);
-    if (pagado <= 0) return 'Pendiente';
-    if (asignado > 0 && pagado >= asignado - 0.0001) return 'Solvente';
+    final cubreDivisa = divisa <= 0 ? _abonoDivisaValor > 0 : _abonoDivisaValor >= divisa;
+    final cubreBs = bs <= 0 ? _abonoBsValor > 0 : _abonoBsValor >= bs;
+    final hayAbono = _abonoDivisaValor > 0 || _abonoBsValor > 0;
+    if (!hayAbono) return 'Pendiente';
+    if (asignado <= 0) return 'Solvente';
+    if (cubreDivisa && cubreBs) return 'Solvente';
     return 'Parcial';
-  }
-
-  String? _validarAbono(String? valor, double asignado) {
-    final error = _validarMontoCampo(valor);
-    if (error != null) return error;
-    final abono = _montoOZero(valor ?? '');
-    if (abono > asignado && asignado > 0) return 'No puede superar el monto';
-    return null;
   }
 
   @override
@@ -1501,7 +1519,7 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                     inputFormatters: const [MontoFormatter()],
                     validator: (valor) => _validarMontoCampo(valor),
                     decoration: const InputDecoration(
-                      labelText: 'Monto a pagar en Divisa (\$)',
+                      labelText: 'Monto esperado Divisa (\$) (opcional)',
                       hintText: '0,00',
                     ),
                     onChanged: (_) => setState(() {}),
@@ -1511,36 +1529,37 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                     controller: _abonoDivisa,
                     keyboardType: const TextInputType.numberWithOptions(decimal: true),
                     inputFormatters: const [MontoFormatter()],
-                    validator: (valor) => _validarAbono(valor, _divisaAsignada),
-                    decoration: const InputDecoration(
-                      labelText: 'Abonado en Divisa (\$)',
+                    validator: (valor) => _validarMontoCampo(valor),
+                    decoration: InputDecoration(
+                      labelText: sinMontoDivisa ? 'Colaboración en Divisa (\$) (opcional)' : 'Abonado en Divisa (\$)',
                       hintText: '0,00',
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: sinMontoDivisa ? null : () => setState(() => _abonoDivisa.text = formatearMonto(_divisaAsignada)),
-                      child: const Text('Marcar divisa pagada'),
+                    child: TextButton.icon(
+                      onPressed: () => setState(() {
+                        _abonoDivisa.text = formatearMonto(sinMontoDivisa ? (_abonoDivisaValor > 0 ? _abonoDivisaValor : 1) : _divisaAsignada);
+                      }),
+                      icon: const Icon(Icons.check_circle_outline),
+                      label: Text(sinMontoDivisa ? 'Marcar colaboró' : 'Marcar pagado'),
                     ),
                   ),
                   TextFormField(
                     controller: _notaDivisa,
-                    decoration: const InputDecoration(
-                      labelText: 'Nota o referencia de la divisa (opcional)',
-                    ),
+                    decoration: const InputDecoration(labelText: 'Nota o referencia de la divisa (opcional)'),
                   ),
                   const SizedBox(height: 20),
                 ],
                 if (mostrarBs) ...[
                   TextFormField(
                     controller: _montoBs,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    inputFormatters: const [MontoFormatter()],
+                    keyboardType: TextInputType.number,
+                    inputFormatters: const [MontoFormatter(centavos: true)],
                     validator: (valor) => _validarMontoCampo(valor),
                     decoration: const InputDecoration(
-                      labelText: 'Monto a pagar en Bolívares (Bs)',
+                      labelText: 'Monto esperado Bolívares (Bs) (opcional)',
                       hintText: '0,00',
                     ),
                     onChanged: (_) => setState(() {}),
@@ -1548,27 +1567,28 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                   const SizedBox(height: 8),
                   TextFormField(
                     controller: _abonoBs,
-                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                    inputFormatters: const [MontoFormatter()],
-                    validator: (valor) => _validarAbono(valor, _bsAsignado),
-                    decoration: const InputDecoration(
-                      labelText: 'Abonado en Bolívares (Bs)',
+                    keyboardType: TextInputType.number,
+                    inputFormatters: const [MontoFormatter(centavos: true)],
+                    validator: (valor) => _validarMontoCampo(valor),
+                    decoration: InputDecoration(
+                      labelText: sinMontoBs ? 'Colaboración en Bolívares (Bs) (opcional)' : 'Abonado en Bolívares (Bs)',
                       hintText: '0,00',
                     ),
                     onChanged: (_) => setState(() {}),
                   ),
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: TextButton(
-                      onPressed: sinMontoBs ? null : () => setState(() => _abonoBs.text = formatearMonto(_bsAsignado)),
-                      child: const Text('Marcar bolívares pagados'),
+                    child: TextButton.icon(
+                      onPressed: () => setState(() {
+                        _abonoBs.text = formatearMonto(sinMontoBs ? (_abonoBsValor > 0 ? _abonoBsValor : 1) : _bsAsignado);
+                      }),
+                      icon: const Icon(Icons.check_circle_outline),
+                      label: Text(sinMontoBs ? 'Marcar colaboró' : 'Marcar pagado'),
                     ),
                   ),
                   TextFormField(
                     controller: _referenciaBs,
-                    decoration: const InputDecoration(
-                      labelText: 'Referencia o últimos dígitos (opcional)',
-                    ),
+                    decoration: const InputDecoration(labelText: 'Referencia o últimos dígitos (opcional)'),
                   ),
                 ],
                 const SizedBox(height: 20),
@@ -1595,10 +1615,8 @@ class _AtletaSheetState extends State<_AtletaSheet> {
                 if (mostrarBs)
                   TextFormField(
                     controller: _metaBs,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    inputFormatters: const [MontoFormatter()],
+                    keyboardType: TextInputType.number,
+                    inputFormatters: const [MontoFormatter(centavos: true)],
                     validator: _validarMontoCampo,
                     decoration: const InputDecoration(
                       labelText: 'Meta en Bs (opcional)',
@@ -1734,8 +1752,8 @@ class _AtletaSheetState extends State<_AtletaSheet> {
     final montoBs = grupo.pagosActivos && grupo.permiteBs ? _bsAsignado : 0.0;
     final metaDivisa = grupo.pagosActivos && grupo.permiteDivisa ? _metaOpcional(_metaDivisa.text) : null;
     final metaBs = grupo.pagosActivos && grupo.permiteBs ? _metaOpcional(_metaBs.text) : null;
-    final abonoDivisa = montoDivisa <= 0 ? 0.0 : (_abonoDivisaValor > montoDivisa ? montoDivisa : _abonoDivisaValor);
-    final abonoBs = montoBs <= 0 ? 0.0 : (_abonoBsValor > montoBs ? montoBs : _abonoBsValor);
+    final abonoDivisa = grupo.pagosActivos && grupo.permiteDivisa ? _abonoDivisaValor : 0.0;
+    final abonoBs = grupo.pagosActivos && grupo.permiteBs ? _abonoBsValor : 0.0;
 
     Navigator.of(context).pop(
       Atleta(

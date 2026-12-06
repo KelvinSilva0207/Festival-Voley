@@ -50,13 +50,18 @@ bool _esAgrupamientoMiles(String texto) =>
 
 /// Formatea montos mientras se escriben (miles con punto, decimal con coma).
 class MontoFormatter extends TextInputFormatter {
-  const MontoFormatter();
+  const MontoFormatter({this.centavos = false});
+
+  /// Si es true: solo dígitos, los últimos 2 son decimales (modo BCV/Bs).
+  final bool centavos;
 
   @override
   TextEditingValue formatEditUpdate(
     TextEditingValue oldValue,
     TextEditingValue newValue,
   ) {
+    if (centavos) return _formatCentavos(newValue);
+
     if (newValue.composing.isValid && !newValue.composing.isCollapsed) {
       return newValue;
     }
@@ -191,5 +196,24 @@ class MontoFormatter extends TextInputFormatter {
       }
     }
     return texto.length;
+  }
+
+  static TextEditingValue _formatCentavos(TextEditingValue newValue) {
+    final raw = newValue.text;
+    final digits = _soloDigitos(raw);
+    if (digits.isEmpty) {
+      return const TextEditingValue(text: '', selection: TextSelection.collapsed(offset: 0));
+    }
+    // últimos 2 son decimales
+    final padded = digits.padLeft(3, '0');
+    final intPart = padded.substring(0, padded.length - 2).replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    final decPart = padded.substring(padded.length - 2);
+    final entero = _formatearEntero(intPart.isEmpty ? '0' : intPart);
+    final texto = '$entero,$decPart';
+    return TextEditingValue(
+      text: texto,
+      selection: TextSelection.collapsed(offset: texto.length),
+      composing: TextRange.empty,
+    );
   }
 }
